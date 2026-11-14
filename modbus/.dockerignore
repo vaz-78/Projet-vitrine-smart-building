@@ -1,0 +1,5 @@
+__pycache__
+.venv
+.ruff_cache
+lire_xymd02.py
+poller_xymd02.py

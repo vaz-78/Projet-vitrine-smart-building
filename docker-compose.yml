@@ -71,7 +71,24 @@ services:
     environment:
       MQTT_HOST: mosquitto
     depends_on:
-      - mosquitto 
+      - mosquitto
+
+
+  faux-xymd02:
+    build: ./modbus
+    restart: unless-stopped
+    command: ["python", "faux_xymd02.py"]
+
+
+  passerelle-modbus:
+    restart: unless-stopped
+    build: ./modbus
+    environment:
+      MQTT_HOST: mosquitto
+      MODBUS_HOST: faux-xymd02
+    depends_on:
+      - mosquitto
+      - faux-xymd02
 
 
 volumes:

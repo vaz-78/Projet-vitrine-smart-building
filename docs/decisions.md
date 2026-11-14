@@ -78,3 +78,20 @@ Chaque décision garde le raisonnement : le contexte, le choix, pourquoi, ce qui
 
 - Je ne recevrai pas de  notifs provenant du batiment simulé.
 - le simulé ne permet pas de tester la chaîne d’alerte. Si tu veux un jour tester ntfy sans attendre un vrai pic, il faudra autre chose (un mosquitto_pub à la main sur un topic bt/home, par exemple).
+
+## 2026-11-09 : distinguer deux sondes de la même grandeur par le nom du point
+
+**Contexte** : le XY-MD02 (Modbus) arrive dans la chambre `r1-chambre-03`. Comme le BME280 du node-01, il mesure la température et l'humidité. S'ils publiaient tous les deux sur `bt/home/r1-chambre-03/temperature`, leurs valeurs se mélangeraient dans la même série, sans moyen de savoir laquelle vient de quelle sonde.
+
+**Décision** : garder la convention à 4 niveaux `bt/<bâtiment>/<pièce>/<point>` et donner au XY-MD02 ses propres noms de point : `temperature-xymd02` et `humidity-xymd02`. La passerelle Modbus publie sur ces topics, et l'ingest les accepte grâce à deux entrées ajoutées dans `BORNES` et `UNITES`.
+
+**Pourquoi** : c'est le changement le plus petit. Rien à modifier dans le topic du node-01 (pas de reflash de l'ESP32), ni dans le simulateur, l'abonnement de l'ingest, le `split` d'`ecoute.py` ou la table `measurements`.
+
+**Écarté** : ajouter un niveau « équipement » dans le topic (`bt/home/r1-chambre-03/xymd02/temperature`). Plus lisible, mais l'ingest s'abonne à exactement 4 niveaux (`bt/+/+/+`), il aurait fallu migrer l'ESP32 et le simulateur, changer le `split`, et surtout ajouter une colonne à `measurements` : sans elle, le nom de l'équipement est perdu avant d'arriver en base.
+
+**Conséquences** :
+
+- L'équipement n'est pas une donnée à part : il est seulement écrit dans le nom du point, par convention. Pour retrouver « tous les points du XY-MD02 », il faut filtrer sur le texte du nom.
+- Les panneaux Grafana filtrent sur `point = 'temperature'` : les mesures du XY-MD02 n'y apparaissent pas tant qu'on n'ajoute pas un panneau ou une requête pour elles.
+- Chaque nouveau point doit être ajouté à la main dans `BORNES` et `UNITES`.
+- À revoir avec le modèle de données (Brick) : c'est lui qui dira que `temperature-xymd02` est la sonde XY-MD02 de la chambre. Le niveau « équipement » dans le topic ne sera peut-être jamais nécessaire.
