@@ -5,8 +5,8 @@
     "name": "vazr77t",
     "namespace": "default",
     "uid": "7fa60cf8-e4cb-4a45-8c28-6b83d229aea6",
-    "resourceVersion": "1793712095538000",
-    "generation": 7,
+    "resourceVersion": "1794416606459002",
+    "generation": 10,
     "creationTimestamp": "2026-10-30T22:53:32Z",
     "labels": {
       "grafana.app/deprecatedInternalID": "4114285520183296"
@@ -17,11 +17,11 @@
       "grafana.app/managerAllowsEdits": "true",
       "grafana.app/managerId": "building-twin",
       "grafana.app/saved-from-ui": "Grafana v13.1.8 (59df467025)",
-      "grafana.app/sourceChecksum": "e4046acd357f91b6c7c4d69d7f5e6560",
+      "grafana.app/sourceChecksum": "75f8b36db5ee36855faa1d69c9f8bb49",
       "grafana.app/sourcePath": "/etc/grafana/provisioning/dashboards/chambre.json",
-      "grafana.app/sourceTimestamp": "1793399912000",
+      "grafana.app/sourceTimestamp": "1793712329000",
       "grafana.app/updatedBy": "user:fg2bv9wqyp534b",
-      "grafana.app/updatedTimestamp": "2026-11-03T13:21:35Z"
+      "grafana.app/updatedTimestamp": "2026-11-11T17:03:26Z"
     }
   },
   "spec": {
@@ -217,7 +217,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "SELECT ts AS \"time\", value\r\nFROM measurements\r\nWHERE point = 'temperature' \r\n  AND $__timeFilter(ts)\r\n  ANd space = '$piece'\r\nORDER BY ts;",
+                        "rawSql": "SELECT ts AS \"time\", point AS metric, value\r\nFROM measurements\r\nWHERE point IN ('temperature', 'temperature-xymd02')\r\n  AND $__timeFilter(ts)\r\n  AND space = '$piece'\r\nORDER BY ts;",
                         "sql": {
                           "columns": [
                             {
@@ -399,8 +399,8 @@
         "spec": {
           "name": "piece",
           "current": {
-            "text": "r1-chambre-03",
-            "value": "r1-chambre-03"
+            "text": "r0-bureau-01",
+            "value": "r0-bureau-01"
           },
           "hide": "dontHide",
           "refresh": "onDashboardLoad",
