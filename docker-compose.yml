@@ -74,21 +74,16 @@ services:
       - mosquitto
 
 
-  faux-xymd02:
-    build: ./modbus
-    restart: unless-stopped
-    command: ["python", "faux_xymd02.py"]
-
-
   passerelle-modbus:
     restart: unless-stopped
     build: ./modbus
     environment:
       MQTT_HOST: mosquitto
-      MODBUS_HOST: faux-xymd02
+      MODBUS_PORT: /dev/ttyUSB0
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0
     depends_on:
       - mosquitto
-      - faux-xymd02
 
 
 volumes:

@@ -95,3 +95,22 @@ Chaque décision garde le raisonnement : le contexte, le choix, pourquoi, ce qui
 - Les panneaux Grafana filtrent sur `point = 'temperature'` : les mesures du XY-MD02 n'y apparaissent pas tant qu'on n'ajoute pas un panneau ou une requête pour elles.
 - Chaque nouveau point doit être ajouté à la main dans `BORNES` et `UNITES`.
 - À revoir avec le modèle de données (Brick) : c'est lui qui dira que `temperature-xymd02` est la sonde XY-MD02 de la chambre. Le niveau « équipement » dans le topic ne sera peut-être jamais nécessaire.
+
+## 2026-11-14 : adresses Modbus du bus RS485 (XY-MD02 = 2, PZEM-016 = 1)
+
+**Contexte** : le XY-MD02 (température/humidité) et le PZEM-016 (énergie) partagent le même bus RS485, derrière un seul adaptateur USB. Deux appareils à la même adresse répondent en même temps et brouillent le bus. Or les deux sortent d'usine à l'adresse 1.
+
+**Décision** : le XY-MD02 passe à l'adresse **2**, le PZEM-016 garde l'adresse **1**. Bus à 9600 bauds, 8N1.
+
+**Pourquoi** : on change l'adresse de l'appareil le plus simple à manipuler, en basse tension et sans danger. Le PZEM-016 n'est joignable que branché sur le 230 V : moins on le manipule, mieux c'est.
+
+**Comment** : `write_register(0x0101, 2, device_id=1)` (holding register 0x0101 = adresse). Piège constaté : l'écriture est acceptée et mémorisée tout de suite (0x0101 relu à 2), mais le capteur continue de répondre à l'ancienne adresse tant qu'il n'a pas été **réellement privé de courant**. Un débranchement rapide ne suffisait pas (le PC en veille peut garder l'USB alimenté) ; c'est après un arrêt complet du PC qu'il a répondu au n° 2.
+
+**Écarté** : changer l'adresse du PZEM-016 à la place (230 V à brancher pour chaque essai).
+
+**Conséquences** :
+
+- La passerelle lit le XY-MD02 avec `device_id=2`.
+- Le PZEM-016 reste à 1 : rien à changer sur lui avant de l'ajouter au bus.
+- Tout nouvel appareil Modbus doit recevoir une adresse libre **avant** d'être branché sur ce bus (1 et 2 sont prises).
+- Après un changement d'adresse sur un XY-MD02, couper vraiment son alimentation et vérifier qu'il répond à la nouvelle adresse avant de passer à la suite.
