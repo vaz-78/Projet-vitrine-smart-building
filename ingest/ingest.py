@@ -4,8 +4,14 @@ import os
 import asyncpg
 
 logger = logging.getLogger(__name__)
-BORNES = {"wifi_signal" : [-100, 0], "temperature" : [15, 30], "humidity" : [20, 80], "pressure" : [800, 1200], "co2" : [350, 5000], "temperature-xymd02" : [0, 50], "humidity-xymd02" : [20, 80] }
-UNITES = {"wifi_signal" : "dBm", "temperature" : "°C", "humidity" : "%", "pressure" : "hPa", "co2" : "ppm", "temperature-xymd02" : "°C", "humidity-xymd02" : "%"}
+BORNES = {"wifi_signal" : [-100, 0], "temperature" : [15, 30], "humidity" : [20, 80], "pressure" : [800, 1200], 
+          "co2" : [350, 5000], "temperature-xymd02" : [0, 50], "humidity-xymd02" : [20, 80], 
+          "voltage" : [80, 256], "current" : [0, 100], "power" : [0, 26000], "energy" : [0, float("inf")],
+          "frequency" : [45, 65], "power-factor" : [0, 1]}
+UNITES = {"wifi_signal" : "dBm", "temperature" : "°C", "humidity" : "%",
+           "pressure" : "hPa", "co2" : "ppm", "temperature-xymd02" : "°C", 
+           "humidity-xymd02" : "%", "voltage" : "V", "current" : "A", "power" : "W",
+           "energy" : "Wh", "frequency" : "Hz", "power-factor" : ""}
 
 def valider(capteur, texte):
     if capteur not in BORNES:
