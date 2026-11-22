@@ -1,0 +1,6 @@
+whois
+whois 192.168.1.74:PORT
+whois 192.168.1.74:47808
+whois 192.168.1.74:852105
+whois 192.168.1.74:53133
+read 192.168.1.74:47808 analog-input,0 present-value
