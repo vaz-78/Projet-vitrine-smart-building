@@ -22,7 +22,7 @@ TOPIC_FACTEUR_PUISSANCE = f"bt/{BATIMENT}/{PIECE}/power-factor"
 MODBUS_PORT = os.environ.get("MODBUS_PORT", "/dev/ttyUSB0")
 
 async def main():
-    modbus = AsyncModbusSerialClient(port=MODBUS_PORT, baudrate=9600, bytesize=8, parity="N", stopbits=1)
+    modbus = AsyncModbusSerialClient(port=MODBUS_PORT, baudrate=9600, bytesize=8, parity="N", stopbits=1, reconnect_delay_max=60)
     await modbus.connect()
     async with aiomqtt.Client(os.environ.get("MQTT_HOST", "localhost")) as mqtt:
         while True:

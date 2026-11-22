@@ -80,8 +80,10 @@ services:
     environment:
       MQTT_HOST: mosquitto
       MODBUS_PORT: /dev/ttyUSB0
-    devices:
-      - /dev/ttyUSB0:/dev/ttyUSB0
+    volumes:
+       - /dev:/dev
+    device_cgroup_rules:
+      - "c 188:* rmw"
     depends_on:
       - mosquitto
 
