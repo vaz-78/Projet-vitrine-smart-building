@@ -5,3 +5,4 @@ esphome/secrets.yaml
 esphome/.esphome/
 .env
 commande
+.venv-windows/

@@ -4,3 +4,5 @@ whois 192.168.1.74:47808
 whois 192.168.1.74:852105
 whois 192.168.1.74:53133
 read 192.168.1.74:47808 analog-input,0 present-value
+read 192.168.1.74:47809 analog-input,1 object-name
+read 192.168.1.74:47809 analog-input,103 object-name
