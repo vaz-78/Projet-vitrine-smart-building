@@ -114,3 +114,31 @@ Chaque décision garde le raisonnement : le contexte, le choix, pourquoi, ce qui
 - Le PZEM-016 reste à 1 : rien à changer sur lui avant de l'ajouter au bus.
 - Tout nouvel appareil Modbus doit recevoir une adresse libre **avant** d'être branché sur ce bus (1 et 2 sont prises).
 - Après un changement d'adresse sur un XY-MD02, couper vraiment son alimentation et vérifier qu'il répond à la nouvelle adresse avant de passer à la suite.
+
+## 2026-11-24 : automate BACnet de la pièce
+
+**Contexte** : une GTB du marché (Desigo, EcoStruxure, Niagara) parle BACnet, pas MQTT. Pour que ma chambre soit lisible et pilotable comme un bâtiment tertiaire, ses mesures doivent être exposées en BACnet, avec leur nom, leur unité et leur description, sans doc à côté. Mes capteurs, eux, parlent MQTT (ESP32) et Modbus (XY-MD02, PZEM-016, déjà republiés en MQTT par la passerelle).
+
+**Décision** : un script Python (`bacnet/appareil.py`, bibliothèque `bacpypes3`) joue le rôle d'automate de la pièce. Il s'abonne à `bt/home/r1-chambre-03/+` et recopie chaque valeur dans l'objet BACnet correspondant.
+- Appareil : instance **103** (étage 1, pièce 03), fixe pour toujours.
+- 12 `analog-input` (1 à 12), un par point de `BORNES` sauf `wifi_signal`, nommés `r1-chambre-03.<point>`, décrits dans une table `POINTS` (point, numéro, unité, description).
+- Une consigne `analog-value,1` `r1-chambre-03.consigne-temperature`, **commandable** : tableau de 16 priorités, `relinquish-default` 19 °C.
+- Un payload illisible est signalé et ignoré, l'automate reste en ligne.
+
+**Pourquoi** :
+- C'est l'architecture réelle d'un bâtiment : les sondes ne parlent pas BACnet, c'est l'automate (ou une passerelle) qui les expose à la GTB.
+- S'abonner à MQTT plutôt que relire les capteurs : une seule source de vérité, l'automate ne touche ni au bus RS485 ni à l'ESP32.
+- Les noms d'objets reprennent l'identifiant de pièce du topic : le même identifiant partout (MQTT, base, BACnet, puis modèle Brick).
+- La consigne est commandable pour arbitrer entre plusieurs demandeurs (régulation en 16, opérateur en 8…) au lieu du « dernier qui écrit gagne ».
+
+**Écarté** :
+- Faire tourner l'automate dans WSL : Ubuntu est derrière le NAT de WSL2, les broadcasts BACnet (Who-Is / I-Am) ne le traversent pas, YABE ne le découvre pas.
+- Le faire tourner sur le PC fixe côté Windows : YABE et Python ne peuvent pas ouvrir le même port UDP sur la même machine.
+- `wifi_signal` en BACnet : c'est un diagnostic de l'ESP32, pas une mesure de la pièce.
+- Le VPS : il est sur Internet, pas sur le réseau local, une GTB locale ne le verrait pas.
+
+**Conséquences** :
+- L'automate tourne pour l'instant sur le **portable** (`192.168.1.10`, port 47808), YABE sur le PC fixe. Il faut les deux machines allumées et Mosquitto démarré.
+- Les valeurs démarrent à 0 jusqu'au premier message MQTT de chaque point.
+- Les numéros d'objets et l'instance 103 ne doivent plus changer : une GTB les référence par numéro.
+- Plus tard : l'automate ira dans Docker sur une machine Linux toujours allumée sur le réseau local (Raspberry Pi 1-2 Go ou vieux PC), et la consigne sera lue par une régulation (Node-RED ou GTB simulée).
