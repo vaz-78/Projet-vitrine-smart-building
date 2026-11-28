@@ -15,10 +15,9 @@ for capteur in modele.by_type("IfcSensor"):
 piece = modele.by_type("IfcSpace")[0]
 
 for objet in element.get_decomposition(piece):
-    Filtre = objet.is_a("IfcElement")
-    if Filtre is False:
+    if not objet.is_a("IfcElement"):
         continue
-    print(objet.is_a("IfcElement"), "|", objet.Name)
+    print(objet.is_a(), "|", objet.Name)
 
 
 
