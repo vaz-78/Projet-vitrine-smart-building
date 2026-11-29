@@ -4,8 +4,8 @@ graphe = Graph()
 graphe.parse("chambre.ttl")
 print(len(graphe), "triplets")
 
-for sujet, predicat, objet in graphe:
-    print(sujet, predicat, objet)
+#for sujet, predicat, objet in graphe:
+    #print(sujet, predicat, objet)
 
 
 requete = """
@@ -19,8 +19,8 @@ SELECT ?piece ?equipement ?point WHERE {
 }
 """
 
-for ligne in graphe.query(requete):
-    print(ligne.piece, ligne.equipement, ligne.point)
+#for ligne in graphe.query(requete):
+    #print(ligne.piece, ligne.equipement, ligne.point)
 
 requete = """
 PREFIX brick: <https://brickschema.org/schema/Brick#>
@@ -34,5 +34,5 @@ SELECT ?piece ?equipement ?point WHERE {
 }
 """
 
-for ligne in graphe.query(requete):
-    print(ligne.point)
+#for ligne in graphe.query(requete):
+    #print(ligne.point)

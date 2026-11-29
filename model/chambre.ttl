@@ -112,6 +112,10 @@ home:r1-chambre-03.humidity.timeseries a ns1:TimeseriesReference ;
     ns1:hasTimeseriesId "home/r1-chambre-03/humidity" ;
     ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
 
+home:r1-chambre-03.ifc a ns1:IFCReference ;
+    ns1:ifcGlobalID "0TotrAoNzB2u$VZfWNvv49" ;
+    ns1:ifcName "r1-chambre-03" .
+
 home:r1-chambre-03.power a brick:Active_Power_Sensor ;
     ns1:hasExternalReference home:r1-chambre-03.power.bacnet,
         home:r1-chambre-03.power.timeseries .
@@ -185,7 +189,8 @@ home:r1-chambre-03.voltage.timeseries a ns1:TimeseriesReference ;
     ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
 
 home:r1-chambre-03 a brick:Room ;
-    brick:hasPoint home:r1-chambre-03.consigne-temperature .
+    brick:hasPoint home:r1-chambre-03.consigne-temperature ;
+    ns1:hasExternalReference home:r1-chambre-03.ifc .
 
 home:automate-103 a ns2:BACnetDevice ;
     ns2:object-identifier "device,103" .

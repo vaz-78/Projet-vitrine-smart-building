@@ -98,15 +98,20 @@ for objet in element.get_decomposition(piece):
 
 id_consigne = f"{id_piece}.consigne-temperature"
 
+graphe.add((HOME[id_consigne], RDF.type, BRICK.Zone_Air_Temperature_Setpoint))
+graphe.add((HOME[id_piece], BRICK.hasPoint, HOME[id_consigne]))
+
 fiche_consigne = HOME[f"{id_consigne}.bacnet"]
 graphe.add((HOME[id_consigne], REF.hasExternalReference, fiche_consigne))
 graphe.add((fiche_consigne, RDF.type, REF.BACnetReference))
 graphe.add((fiche_consigne, BACNET["object-identifier"], Literal("analog-value,1")))
 graphe.add((fiche_consigne, BACNET.objectOf, automate))
 
-
-graphe.add((HOME[id_consigne], RDF.type, BRICK.Zone_Air_Temperature_Setpoint))
-graphe.add((HOME[id_piece], BRICK.hasPoint, HOME[id_consigne]))
+fiche_ifc = HOME[f"{id_piece}.ifc"]
+graphe.add((HOME[id_piece], REF.hasExternalReference, fiche_ifc))
+graphe.add((fiche_ifc, RDF.type, REF.IFCReference))
+graphe.add((fiche_ifc, REF.ifcGlobalID, Literal(piece.GlobalId)))
+graphe.add((fiche_ifc, REF.ifcName, Literal(piece.Name)))
 
 
 graphe.serialize(destination="chambre.ttl", format="turtle")
