@@ -1,36 +1,62 @@
 @prefix brick: <https://brickschema.org/schema/Brick#> .
-@prefix home:  <urn:bt:home#> .
+@prefix home: <urn:bt:home#> .
 
-
-home:r1-chambre-03 a brick:Room .
-home:r1 a brick:Floor ;
-    brick:hasPart home:r1-chambre-03 .
 home:home a brick:Building ;
     brick:hasPart home:r1 .
 
-
 home:node-01 a brick:Sensor_Equipment ;
     brick:hasLocation home:r1-chambre-03 ;
-    brick:hasPoint home:r1-chambre-03.temperature ;
-    brick:hasPoint home:r1-chambre-03.humidity ;
-    brick:hasPoint home:r1-chambre-03.pressure ;
-    brick:hasPoint home:r1-chambre-03.co2 .
+    brick:hasPoint home:r1-chambre-03.co2,
+        home:r1-chambre-03.humidity,
+        home:r1-chambre-03.pressure,
+        home:r1-chambre-03.temperature .
 
-home:r1-chambre-03.temperature a brick:Air_Temperature_Sensor .
-home:r1-chambre-03.humidity a brick:Relative_Humidity_Sensor .
-home:r1-chambre-03.pressure a brick:Air_Pressure_Sensor .
-home:r1-chambre-03.co2 a brick:CO2_Sensor  .
+home:pzem016 a brick:Electrical_Meter ;
+    brick:hasLocation home:r1-chambre-03 ;
+    brick:hasPoint home:r1-chambre-03.current,
+        home:r1-chambre-03.energy,
+        home:r1-chambre-03.frequency,
+        home:r1-chambre-03.power,
+        home:r1-chambre-03.power-factor,
+        home:r1-chambre-03.voltage .
+
+home:radiateur-01 a brick:Electric_Radiator ;
+    brick:hasLocation home:r1-chambre-03 .
 
 home:xymd02 a brick:Sensor_Equipment ;
     brick:hasLocation home:r1-chambre-03 ;
-    brick:hasPoint home:r1-chambre-03.temperature-xymd02 ;
-    brick:hasPoint home:r1-chambre-03.humidity-xymd02 .
+    brick:hasPoint home:r1-chambre-03.humidity-xymd02,
+        home:r1-chambre-03.temperature-xymd02 .
 
-home:r1-chambre-03.temperature-xymd02 a brick:Air_Temperature_Sensor .
+home:r1 a brick:Floor ;
+    brick:hasPart home:r1-chambre-03 .
+
+home:r1-chambre-03.co2 a brick:CO2_Sensor .
+
+home:r1-chambre-03.consigne-temperature a brick:Zone_Air_Temperature_Setpoint .
+
+home:r1-chambre-03.current a brick:Current_Sensor .
+
+home:r1-chambre-03.energy a brick:Electric_Energy_Sensor .
+
+home:r1-chambre-03.frequency a brick:Frequency_Sensor .
+
+home:r1-chambre-03.humidity a brick:Relative_Humidity_Sensor .
+
 home:r1-chambre-03.humidity-xymd02 a brick:Relative_Humidity_Sensor .
 
-home:radiator a brick:Electric_Radiator ;
-    brick:hasLocation home:r1-chambre-03 .
+home:r1-chambre-03.power a brick:Active_Power_Sensor .
 
-home:r1-chambre-03.consigne-temperature a brick:Zone_Air_Temperature_Setpoint ;
-    brick:isPointOf home:r1-chambre-03 .
+home:r1-chambre-03.power-factor a brick:Power_Factor_Sensor .
+
+home:r1-chambre-03.pressure a brick:Air_Pressure_Sensor .
+
+home:r1-chambre-03.temperature a brick:Air_Temperature_Sensor .
+
+home:r1-chambre-03.temperature-xymd02 a brick:Air_Temperature_Sensor .
+
+home:r1-chambre-03.voltage a brick:Voltage_Sensor .
+
+home:r1-chambre-03 a brick:Room ;
+    brick:hasPoint home:r1-chambre-03.consigne-temperature .
+
