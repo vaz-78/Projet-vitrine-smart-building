@@ -1,10 +1,28 @@
 import ifcopenshell
 import ifcopenshell.util.element as element
-from rdflib import Graph, Namespace, RDF
+from rdflib import Graph, Namespace, RDF, Literal
 
+REF = Namespace("https://brickschema.org/schema/Brick/ref#")
+STOCKAGE = "postgresql://timescaledb:5432/building_twin/measurements"
+BACNET = Namespace("http://data.ashrae.org/bacnet/2020#")
 BRICK = Namespace("https://brickschema.org/schema/Brick#")
 HOME = Namespace("urn:bt:home#")
 BATIMENT = "home"
+
+NUMEROS_BACNET = {
+    "temperature": 1,
+    "humidity": 2,
+    "pressure": 3,
+    "co2": 4,
+    "temperature-xymd02": 5,
+    "humidity-xymd02": 6,
+    "voltage": 7,
+    "current": 8,
+    "power": 9,
+    "energy": 10,
+    "frequency": 11,
+    "power-factor": 12,
+}
 
 CLASSES = {
     "IfcSensor": "Sensor_Equipment",
@@ -56,12 +74,36 @@ for objet in element.get_decomposition(piece):
     graphe.add((HOME[id_equipement], RDF.type, BRICK[classe_brick]))
     graphe.add((HOME[id_equipement], BRICK.hasLocation, HOME[id_piece]))
     points = POINTS.get(id_equipement, {})
+
     for point, classe_point in points.items():
         id_point = f"{id_piece}.{point}"                     
         graphe.add((HOME[id_equipement], BRICK.hasPoint, HOME[id_point]))
         graphe.add((HOME[id_point], RDF.type, BRICK[classe_point]))
 
+        fiche = HOME[f"{id_point}.timeseries"]
+        graphe.add((HOME[id_point], REF.hasExternalReference, fiche))
+        graphe.add((fiche, RDF.type, REF.TimeseriesReference))
+        graphe.add((fiche, REF.hasTimeseriesId, Literal(f"{BATIMENT}/{id_piece}/{point}")))
+        graphe.add((fiche, REF.storedAt, Literal(STOCKAGE)))
+
+        automate = HOME["automate-103"]
+        graphe.add((automate, RDF.type, BACNET.BACnetDevice ))
+        graphe.add((automate, BACNET["object-identifier"], Literal("device,103")))
+
+        fiche_bacnet = HOME[f"{id_point}.bacnet"]
+        graphe.add((HOME[id_point], REF.hasExternalReference, fiche_bacnet))
+        graphe.add((fiche_bacnet, RDF.type, REF.BACnetReference))
+        graphe.add((fiche_bacnet, BACNET["object-identifier"], Literal(f"analog-input,{NUMEROS_BACNET[point]}")))
+        graphe.add((fiche_bacnet, BACNET.objectOf, automate))
+
 id_consigne = f"{id_piece}.consigne-temperature"
+
+fiche_consigne = HOME[f"{id_consigne}.bacnet"]
+graphe.add((HOME[id_consigne], REF.hasExternalReference, fiche_consigne))
+graphe.add((fiche_consigne, RDF.type, REF.BACnetReference))
+graphe.add((fiche_consigne, BACNET["object-identifier"], Literal("analog-value,1")))
+graphe.add((fiche_consigne, BACNET.objectOf, automate))
+
 
 graphe.add((HOME[id_consigne], RDF.type, BRICK.Zone_Air_Temperature_Setpoint))
 graphe.add((HOME[id_piece], BRICK.hasPoint, HOME[id_consigne]))

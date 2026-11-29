@@ -1,5 +1,7 @@
 @prefix brick: <https://brickschema.org/schema/Brick#> .
 @prefix home: <urn:bt:home#> .
+@prefix ns1: <https://brickschema.org/schema/Brick/ref#> .
+@prefix ns2: <http://data.ashrae.org/bacnet/2020#> .
 
 home:home a brick:Building ;
     brick:hasPart home:r1 .
@@ -31,32 +33,160 @@ home:xymd02 a brick:Sensor_Equipment ;
 home:r1 a brick:Floor ;
     brick:hasPart home:r1-chambre-03 .
 
-home:r1-chambre-03.co2 a brick:CO2_Sensor .
+home:r1-chambre-03.co2 a brick:CO2_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.co2.bacnet,
+        home:r1-chambre-03.co2.timeseries .
 
-home:r1-chambre-03.consigne-temperature a brick:Zone_Air_Temperature_Setpoint .
+home:r1-chambre-03.co2.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,4" ;
+    ns2:objectOf home:automate-103 .
 
-home:r1-chambre-03.current a brick:Current_Sensor .
+home:r1-chambre-03.co2.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/co2" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
 
-home:r1-chambre-03.energy a brick:Electric_Energy_Sensor .
+home:r1-chambre-03.consigne-temperature a brick:Zone_Air_Temperature_Setpoint ;
+    ns1:hasExternalReference home:r1-chambre-03.consigne-temperature.bacnet .
 
-home:r1-chambre-03.frequency a brick:Frequency_Sensor .
+home:r1-chambre-03.consigne-temperature.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-value,1" ;
+    ns2:objectOf home:automate-103 .
 
-home:r1-chambre-03.humidity a brick:Relative_Humidity_Sensor .
+home:r1-chambre-03.current a brick:Current_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.current.bacnet,
+        home:r1-chambre-03.current.timeseries .
 
-home:r1-chambre-03.humidity-xymd02 a brick:Relative_Humidity_Sensor .
+home:r1-chambre-03.current.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,8" ;
+    ns2:objectOf home:automate-103 .
 
-home:r1-chambre-03.power a brick:Active_Power_Sensor .
+home:r1-chambre-03.current.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/current" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
 
-home:r1-chambre-03.power-factor a brick:Power_Factor_Sensor .
+home:r1-chambre-03.energy a brick:Electric_Energy_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.energy.bacnet,
+        home:r1-chambre-03.energy.timeseries .
 
-home:r1-chambre-03.pressure a brick:Air_Pressure_Sensor .
+home:r1-chambre-03.energy.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,10" ;
+    ns2:objectOf home:automate-103 .
 
-home:r1-chambre-03.temperature a brick:Air_Temperature_Sensor .
+home:r1-chambre-03.energy.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/energy" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
 
-home:r1-chambre-03.temperature-xymd02 a brick:Air_Temperature_Sensor .
+home:r1-chambre-03.frequency a brick:Frequency_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.frequency.bacnet,
+        home:r1-chambre-03.frequency.timeseries .
 
-home:r1-chambre-03.voltage a brick:Voltage_Sensor .
+home:r1-chambre-03.frequency.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,11" ;
+    ns2:objectOf home:automate-103 .
+
+home:r1-chambre-03.frequency.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/frequency" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+home:r1-chambre-03.humidity a brick:Relative_Humidity_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.humidity.bacnet,
+        home:r1-chambre-03.humidity.timeseries .
+
+home:r1-chambre-03.humidity-xymd02 a brick:Relative_Humidity_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.humidity-xymd02.bacnet,
+        home:r1-chambre-03.humidity-xymd02.timeseries .
+
+home:r1-chambre-03.humidity-xymd02.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,6" ;
+    ns2:objectOf home:automate-103 .
+
+home:r1-chambre-03.humidity-xymd02.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/humidity-xymd02" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+home:r1-chambre-03.humidity.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,2" ;
+    ns2:objectOf home:automate-103 .
+
+home:r1-chambre-03.humidity.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/humidity" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+home:r1-chambre-03.power a brick:Active_Power_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.power.bacnet,
+        home:r1-chambre-03.power.timeseries .
+
+home:r1-chambre-03.power-factor a brick:Power_Factor_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.power-factor.bacnet,
+        home:r1-chambre-03.power-factor.timeseries .
+
+home:r1-chambre-03.power-factor.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,12" ;
+    ns2:objectOf home:automate-103 .
+
+home:r1-chambre-03.power-factor.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/power-factor" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+home:r1-chambre-03.power.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,9" ;
+    ns2:objectOf home:automate-103 .
+
+home:r1-chambre-03.power.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/power" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+home:r1-chambre-03.pressure a brick:Air_Pressure_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.pressure.bacnet,
+        home:r1-chambre-03.pressure.timeseries .
+
+home:r1-chambre-03.pressure.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,3" ;
+    ns2:objectOf home:automate-103 .
+
+home:r1-chambre-03.pressure.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/pressure" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+home:r1-chambre-03.temperature a brick:Air_Temperature_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.temperature.bacnet,
+        home:r1-chambre-03.temperature.timeseries .
+
+home:r1-chambre-03.temperature-xymd02 a brick:Air_Temperature_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.temperature-xymd02.bacnet,
+        home:r1-chambre-03.temperature-xymd02.timeseries .
+
+home:r1-chambre-03.temperature-xymd02.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,5" ;
+    ns2:objectOf home:automate-103 .
+
+home:r1-chambre-03.temperature-xymd02.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/temperature-xymd02" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+home:r1-chambre-03.temperature.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,1" ;
+    ns2:objectOf home:automate-103 .
+
+home:r1-chambre-03.temperature.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/temperature" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+home:r1-chambre-03.voltage a brick:Voltage_Sensor ;
+    ns1:hasExternalReference home:r1-chambre-03.voltage.bacnet,
+        home:r1-chambre-03.voltage.timeseries .
+
+home:r1-chambre-03.voltage.bacnet a ns1:BACnetReference ;
+    ns2:object-identifier "analog-input,7" ;
+    ns2:objectOf home:automate-103 .
+
+home:r1-chambre-03.voltage.timeseries a ns1:TimeseriesReference ;
+    ns1:hasTimeseriesId "home/r1-chambre-03/voltage" ;
+    ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
 
 home:r1-chambre-03 a brick:Room ;
     brick:hasPoint home:r1-chambre-03.consigne-temperature .
+
+home:automate-103 a ns2:BACnetDevice ;
+    ns2:object-identifier "device,103" .
 
