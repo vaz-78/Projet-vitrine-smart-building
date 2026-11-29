@@ -1,0 +1,36 @@
+@prefix brick: <https://brickschema.org/schema/Brick#> .
+@prefix home:  <urn:bt:home#> .
+
+
+home:r1-chambre-03 a brick:Room .
+home:r1 a brick:Floor ;
+    brick:hasPart home:r1-chambre-03 .
+home:home a brick:Building ;
+    brick:hasPart home:r1 .
+
+
+home:node-01 a brick:Sensor_Equipment ;
+    brick:hasLocation home:r1-chambre-03 ;
+    brick:hasPoint home:r1-chambre-03.temperature ;
+    brick:hasPoint home:r1-chambre-03.humidity ;
+    brick:hasPoint home:r1-chambre-03.pressure ;
+    brick:hasPoint home:r1-chambre-03.co2 .
+
+home:r1-chambre-03.temperature a brick:Air_Temperature_Sensor .
+home:r1-chambre-03.humidity a brick:Relative_Humidity_Sensor .
+home:r1-chambre-03.pressure a brick:Air_Pressure_Sensor .
+home:r1-chambre-03.co2 a brick:CO2_Sensor  .
+
+home:xymd02 a brick:Sensor_Equipment ;
+    brick:hasLocation home:r1-chambre-03 ;
+    brick:hasPoint home:r1-chambre-03.temperature-xymd02 ;
+    brick:hasPoint home:r1-chambre-03.humidity-xymd02 .
+
+home:r1-chambre-03.temperature-xymd02 a brick:Air_Temperature_Sensor .
+home:r1-chambre-03.humidity-xymd02 a brick:Relative_Humidity_Sensor .
+
+home:radiator a brick:Electric_Radiator ;
+    brick:hasLocation home:r1-chambre-03 .
+
+home:r1-chambre-03.consigne-temperature a brick:Zone_Air_Temperature_Setpoint ;
+    brick:isPointOf home:r1-chambre-03 .
