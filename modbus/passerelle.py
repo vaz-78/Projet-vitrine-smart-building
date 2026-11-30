@@ -26,6 +26,8 @@ async def main():
     await modbus.connect()
     async with aiomqtt.Client(os.environ.get("MQTT_HOST", "localhost")) as mqtt:
         while True:
+            if not modbus.connected:
+                await modbus.connect()
             try:
                 reponse = await modbus.read_input_registers(1, count=2, device_id=2)
                 temperature = reponse.registers[0] / 10
