@@ -67,7 +67,7 @@ SELECT ?piece ?etage WHERE {
 async def lifespan(app):
     app.state.pool = await asyncpg.create_pool(
         host=os.environ.get("POSTGRES_HOST", "localhost"), port=5432,
-        user="valfld", password=os.environ["POSTGRES_PASSWORD"],
+        user="fastapi_reader", password=os.environ["POSTGRES_PASSWORD_FASTAPI"],
         database="building_twin",
     )
     yield
