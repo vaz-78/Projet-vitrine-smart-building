@@ -142,3 +142,46 @@ Chaque décision garde le raisonnement : le contexte, le choix, pourquoi, ce qui
 - Les valeurs démarrent à 0 jusqu'au premier message MQTT de chaque point.
 - Les numéros d'objets et l'instance 103 ne doivent plus changer : une GTB les référence par numéro.
 - Plus tard : l'automate ira dans Docker sur une machine Linux toujours allumée sur le réseau local (Raspberry Pi 1-2 Go ou vieux PC), et la consigne sera lue par une régulation (Node-RED ou GTB simulée).
+
+## 2026-12-02 : l'API lit le modèle Brick, puis Timescale
+
+**Contexte** : l'API (`api/`, FastAPI) doit répondre à « que se passe-t-il dans la pièce X ? ». Les mesures sont dans TimescaleDB (table `measurements`, une ligne par valeur, colonnes `building`, `space`, `point`). Mais la base ne sait rien du bâtiment : ni à quel étage est une pièce, ni quels équipements s'y trouvent, ni quels points ils mesurent. Ces informations viennent de la maquette Revit, exportée en IFC puis convertie en graphe Brick (`model/ifc_vers_brick.py` → `model/chambre.ttl`).
+
+**Décision** : pour chaque requête, l'API interroge d'abord le graphe Brick, puis Timescale.
+1. Une requête SPARQL sur `chambre.ttl` trouve la pièce, son étage, ses équipements (`brick:hasLocation`) et leurs points (`brick:hasPoint`).
+2. Chaque point porte une fiche `ref:TimeseriesReference` dont le `ref:hasTimeseriesId` (`home/r1-chambre-03/co2`) donne exactement le bâtiment, la pièce et le point à chercher dans `measurements`.
+3. L'API lit la dernière valeur de chaque point dans Timescale et indique son âge et si elle est périmée.
+
+Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
+
+**Pourquoi** :
+- **La maquette est la seule source de vérité sur le bâtiment.** Si j'ajoute une pièce, un étage ou un capteur dans Revit, je relance `ifc_vers_brick.py` et l'API le voit : aucune requête, aucune ligne de code à changer.
+- **Les relations sont dans le graphe** : l'API sait de quel étage vient une pièce, quel équipement porte quel point, quel objet BACnet lui correspond. Une requête SQL sur `measurements` seule ne connaît que des chaînes de caractères (`space = 'r1-chambre-03'`).
+- **Le lien modèle ↔ mesures est explicite** (`ref:hasTimeseriesId`) au lieu d'être deviné à partir de la convention de nommage des topics.
+- C'est le fonctionnement d'un jumeau numérique : un modèle sémantique qui décrit le bâtiment, des séries temporelles qui décrivent son état, et un service qui relie les deux.
+
+**Écarté** :
+- **Interroger directement Timescale** (`SELECT ... WHERE space = ...`) : plus simple, mais l'API ne connaîtrait ni les étages ni les équipements, et une pièce sans mesure récente n'existerait pas pour elle.
+- **Recopier le modèle dans des tables Postgres** (pièces, équipements, points) : une seule requête SQL, mais deux copies du bâtiment à tenir synchronisées, et on perd le vocabulaire Brick que d'autres outils comprennent.
+- **Un serveur de graphe dédié** (Apache Jena Fuseki, GraphDB) : utile pour un gros bâtiment ou un graphe modifié en continu, disproportionné pour un petit fichier `.ttl` qui change seulement quand la maquette change.
+
+**Conséquences** :
+- Après chaque régénération de `chambre.ttl`, il faut redémarrer l'API (`docker compose restart api`) : le graphe est lu une seule fois, au démarrage.
+- L'API dépend de deux choses : le fichier `model/chambre.ttl` (monté par volume) et la base. Si la base est absente au démarrage, l'API s'arrête et `restart: unless-stopped` la relance.
+- L'API se connecte avec son propre rôle Postgres `fastapi_reader` (`sql/300_fastapi_reader.sql`), en lecture seule sur `measurements`, avec son propre mot de passe (`POSTGRES_PASSWORD_FASTAPI`). Elle ne connaît pas le mot de passe administrateur. Même logique que `grafana_reader` (décision du 2026-11-01).
+- Un identifiant de série (`ref:hasTimeseriesId`) ne doit plus changer une fois des mesures enregistrées sous ce nom.
+- Le choix de l'ontologie (Brick plutôt que RealEstateCore) est une décision distincte : RealEstateCore aurait donné la même architecture (modèle d'abord, mesures ensuite).
+
+## 2026-12-02 : le port de la base n'est ouvert qu'à la machine locale
+
+**Contexte** : le compose publiait TimescaleDB en `"5432:5432"`, c'est-à-dire sur toutes les interfaces réseau du PC. Le portable sert aussi au travail et sur d'autres Wi-Fi : n'importe quelle machine de ces réseaux pouvait tenter de se connecter à la base.
+
+**Décision** : `"127.0.0.1:5432:5432"`.
+
+**Pourquoi** : les services du compose (ingest, Grafana, API) joignent la base par le réseau interne Docker (`POSTGRES_HOST: timescaledb`) et n'ont pas besoin du port publié. Seuls les scripts lancés depuis le PC (`model/interroger.py`) en ont besoin, et ils passent par `localhost`.
+
+**Écarté** : supprimer complètement `ports:` dès maintenant, car `interroger.py` ne pourrait plus se connecter depuis le PC.
+
+**Conséquences** :
+- Aucune autre machine du réseau ne peut joindre la base.
+- Sur le futur VPS : pas de section `ports:` du tout pour TimescaleDB et Mosquitto, l'accès extérieur passera par le reverse proxy (Coolify) pour l'API et Grafana uniquement.
