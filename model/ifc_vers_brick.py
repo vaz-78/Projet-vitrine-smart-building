@@ -1,6 +1,6 @@
 import ifcopenshell
 import ifcopenshell.util.element as element
-from rdflib import Graph, Namespace, RDF, Literal
+from rdflib import Graph, Namespace, RDF, RDFS, Literal
 
 REF = Namespace("https://brickschema.org/schema/Brick/ref#")
 STOCKAGE = "postgresql://timescaledb:5432/building_twin/measurements"
@@ -63,6 +63,8 @@ graphe.add((HOME[id_etage], RDF.type, BRICK.Floor))
 graphe.add((HOME[BATIMENT], BRICK.hasPart, HOME[id_etage]))
 graphe.add((HOME[id_piece], RDF.type, BRICK.Room))
 graphe.add((HOME[id_etage], BRICK.hasPart, HOME[id_piece]))
+graphe.add((HOME[id_piece], RDFS.label, Literal(piece.LongName)))
+graphe.add((HOME[id_etage], RDFS.label, Literal(etage.LongName)))
 
 for objet in element.get_decomposition(piece):
     classe_ifc = objet.is_a()
@@ -73,7 +75,9 @@ for objet in element.get_decomposition(piece):
     classe_brick = CLASSES[classe_ifc]                    
     graphe.add((HOME[id_equipement], RDF.type, BRICK[classe_brick]))
     graphe.add((HOME[id_equipement], BRICK.hasLocation, HOME[id_piece]))
+    graphe.add((HOME[id_equipement], RDFS.label, Literal(objet.Name.split(":")[0])))
     points = POINTS.get(id_equipement, {})
+    
 
     for point, classe_point in points.items():
         id_point = f"{id_piece}.{point}"                     
