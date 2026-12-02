@@ -87,6 +87,18 @@ services:
     depends_on:
       - mosquitto
 
+  api:
+    build: ./api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      POSTGRES_HOST: timescaledb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./model/chambre.ttl:/model/chambre.ttl
+    depends_on:
+      - timescaledb
 
 volumes:
   timescaledb:
