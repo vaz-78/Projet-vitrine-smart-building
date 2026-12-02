@@ -2,7 +2,17 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from rdflib import Graph, Namespace
 import os
-import asyncpg
+import asyncpg 
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+SEUIL_DEFAULT = 120  # secondes
+
+SEUILS_PERIME = {
+    "node-01": 120,
+    "xymd02": 20,
+    "pzem016": 20,
+}
 
 HOME = Namespace("urn:bt:home#")
 
@@ -17,10 +27,18 @@ SELECT ?etage WHERE {
 }
 """
 
+REQUETE_PIECES = """
+PREFIX brick: <https://brickschema.org/schema/Brick#>
+SELECT ?piece ?etage WHERE {
+    ?etage brick:hasPart ?piece .
+    ?piece a brick:Room .
+}
+"""
+
 REQUETE_POINTS = """
 PREFIX brick: <https://brickschema.org/schema/Brick#>
 PREFIX ref:   <https://brickschema.org/schema/Brick/ref#>
-SELECT ?id WHERE {
+SELECT ?id ?equipement WHERE {
     ?equipement brick:hasLocation ?piece .
     ?equipement brick:hasPoint ?point .
     ?point ref:hasExternalReference ?fiche .
@@ -35,13 +53,42 @@ SQL_DERNIERE = (
     "ORDER BY ts DESC LIMIT 1"
 )
 
+REQUETE_PIECES = """
+PREFIX brick: <https://brickschema.org/schema/Brick#>
+SELECT ?piece ?etage WHERE {
+    ?etage brick:hasPart ?piece .
+    ?piece a brick:Room .
+}
+"""
 
-app = FastAPI()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    app.state.pool = await asyncpg.create_pool(
+        host=os.environ.get("POSTGRES_HOST", "localhost"), port=5432,
+        user="valfld", password=os.environ["POSTGRES_PASSWORD"],
+        database="building_twin",
+    )
+    yield
+    await app.state.pool.close()
+
+app = FastAPI(lifespan=lifespan)
 
 
 @app.get("/health")
 async def sante():
     return {"status": "ok"}
+
+@app.get("/spaces")
+async def lister_pieces():
+    pieces = []
+    for ligne in graphe.query(REQUETE_PIECES):
+        pieces.append({
+        "id": str(ligne.piece).split("#")[-1],
+        "etage": str(ligne.etage).split("#")[-1],
+    })
+    return {"liste_pieces": pieces}
 
 @app.get("/spaces/{space_id}")
 async def lire_piece(space_id: str):
@@ -51,25 +98,23 @@ async def lire_piece(space_id: str):
         raise HTTPException(status_code=404, detail="Pièce inconnue")
 
     etage = str(lignes[0].etage).split("#")[-1]
-
-    conn = await asyncpg.connect(
-        host=os.environ.get("POSTGRES_HOST", "localhost"), port=5432,
-        user="valfld", password=os.environ["POSTGRES_PASSWORD"],
-        database="building_twin",
-    )
     points = []
-    try:
+    async with app.state.pool.acquire() as conn:
         for ligne in graphe.query(REQUETE_POINTS, initBindings={"piece": piece}):
             batiment, nom_piece, point = str(ligne.id).split("/")
             resultat = await conn.fetchrow(SQL_DERNIERE, batiment, nom_piece, point)
             if resultat is None:
                 continue
+            age = datetime.now(timezone.utc) - resultat["ts"]
+            age_s = round(age.total_seconds())
+            equipement = str(ligne.equipement).split("#")[-1]
+            seuil = SEUILS_PERIME.get(equipement, SEUIL_DEFAULT)
             points.append({
                 "point": point,
                 "valeur": resultat["value"],
                 "unite": resultat["unit"],
                 "ts": resultat["ts"],
+                "age_s": age_s,
+                "perimee": age_s > seuil,
             })
-    finally:
-        await conn.close()
     return {"id": space_id, "etage": etage, "points": points}
