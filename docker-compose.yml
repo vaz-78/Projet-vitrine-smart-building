@@ -24,7 +24,7 @@ services:
       POSTGRES_PASSWORD_FASTAPI: ${POSTGRES_PASSWORD_FASTAPI}
       POSTGRES_DB: building_twin
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - timescaledb:/var/lib/postgresql/data
       - ./sql/100_measurements.sql:/docker-entrypoint-initdb.d/100_measurements.sql
