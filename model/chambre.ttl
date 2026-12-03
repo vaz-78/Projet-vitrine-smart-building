@@ -2,11 +2,13 @@
 @prefix home: <urn:bt:home#> .
 @prefix ns1: <https://brickschema.org/schema/Brick/ref#> .
 @prefix ns2: <http://data.ashrae.org/bacnet/2020#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
 home:home a brick:Building ;
     brick:hasPart home:r1 .
 
 home:node-01 a brick:Sensor_Equipment ;
+    rdfs:label "node-01" ;
     brick:hasLocation home:r1-chambre-03 ;
     brick:hasPoint home:r1-chambre-03.co2,
         home:r1-chambre-03.humidity,
@@ -14,6 +16,7 @@ home:node-01 a brick:Sensor_Equipment ;
         home:r1-chambre-03.temperature .
 
 home:pzem016 a brick:Electrical_Meter ;
+    rdfs:label "PZEM-016" ;
     brick:hasLocation home:r1-chambre-03 ;
     brick:hasPoint home:r1-chambre-03.current,
         home:r1-chambre-03.energy,
@@ -23,14 +26,17 @@ home:pzem016 a brick:Electrical_Meter ;
         home:r1-chambre-03.voltage .
 
 home:radiateur-01 a brick:Electric_Radiator ;
+    rdfs:label "HVAC_Heaters_Finimetal_Reggane-3010-Integre_FR" ;
     brick:hasLocation home:r1-chambre-03 .
 
 home:xymd02 a brick:Sensor_Equipment ;
+    rdfs:label "XY-MD02" ;
     brick:hasLocation home:r1-chambre-03 ;
     brick:hasPoint home:r1-chambre-03.humidity-xymd02,
         home:r1-chambre-03.temperature-xymd02 .
 
 home:r1 a brick:Floor ;
+    rdfs:label "R+1" ;
     brick:hasPart home:r1-chambre-03 .
 
 home:r1-chambre-03.co2 a brick:CO2_Sensor ;
@@ -189,6 +195,7 @@ home:r1-chambre-03.voltage.timeseries a ns1:TimeseriesReference ;
     ns1:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
 
 home:r1-chambre-03 a brick:Room ;
+    rdfs:label "r1-chambre-03" ;
     brick:hasPoint home:r1-chambre-03.consigne-temperature ;
     ns1:hasExternalReference home:r1-chambre-03.ifc .
 
