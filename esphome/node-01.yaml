@@ -30,6 +30,16 @@ mqtt:
   topic_prefix: bt/home/node-01
   log_topic: null
 
+uart:
+  id: uart_radar
+  tx_pin: GPIO17
+  rx_pin: GPIO16
+  baud_rate: 256000
+
+ld2410:
+  uart_id: uart_radar
+
+
 sensor:
   - platform: wifi_signal
     name: wifi_signal
@@ -54,3 +64,17 @@ sensor:
     co2:
       name: co2
       state_topic: bt/home/r1-chambre-03/co2
+
+binary_sensor:
+  - platform: ld2410
+    has_target:
+      name: presence
+      state_topic: bt/home/r1-chambre-03/presence
+
+switch:
+  - platform: gpio
+    pin: GPIO26
+    name: relay
+    restore_mode: ALWAYS_OFF
+    state_topic: bt/home/r1-chambre-03/relay
+    command_topic: bt/home/r1-chambre-03/relay/set
