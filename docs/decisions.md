@@ -185,3 +185,37 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 **Conséquences** :
 - Aucune autre machine du réseau ne peut joindre la base.
 - Sur le futur VPS : pas de section `ports:` du tout pour TimescaleDB et Mosquitto, l'accès extérieur passera par le reverse proxy (Coolify) pour l'API et Grafana uniquement.
+
+## 2026-12-05 : GTB simulée, un bureau virtuel régulé par un automate BACnet
+
+**Contexte** : le dernier jalon de la phase 1 est une GTB simulée pilotable en BACnet. Ma chambre n'a ni chauffage pilotable ni radar câblé pour l'instant. Il me faut une pièce qui réagit à une consigne, pour pratiquer ce que fait un exploitant : changer une consigne, forcer un équipement, relâcher le forçage, et voir l'effet sur la température.
+
+**Décision** : trois programmes séparés, comme dans un vrai bâtiment.
+- **Process (la pièce)** : `simulateur/batiment.py` simule le bureau `r0-bureau-01`. Il publie `temperature`, `presence` (1/0) et `chauffage` (état réel, 1/0) sous `bt/sim/r0-bureau-01/`, et obéit aux ordres reçus sur `bt/sim/r0-bureau-01/chauffage/set`. Température à chaque pas : `T + 0,3 × chauffage − (T − 5) × 0,01` (apport du chauffage moins pertes proportionnelles à l'écart avec l'extérieur). Un pas de 5 s représente une minute. Présence d'après le planning d'occupation, en heure de Paris.
+- **Automate (le régulateur)** : `bacnet/automate_bureau.py`, appareil BACnet instance **1** (étage 0, pièce 01) :
+  - `analog-input,1` `r0-bureau-01.temperature` ;
+  - `binary-input,1` `r0-bureau-01.presence` ;
+  - `analog-value,1` `r0-bureau-01.consigne-temperature`, commandable, 20 °C par défaut ;
+  - `binary-output,1` chauffage, commandable, `inactive` par défaut.
+  Toutes les 5 s : consigne effective = consigne, moins 4 °C si le bureau est vide (mode réduit). Hystérésis de ±0,5 °C (allumage sous consigne − 0,5, extinction au-dessus de consigne + 0,5, état conservé entre les deux). La régulation écrit le chauffage en **priorité 16**, puis publie la valeur **effective** de l'objet sur `chauffage/set`.
+- **Supervision** : YABE pour lire et commander, Grafana pour l'historique.
+
+**Pourquoi** :
+- La GTB supervise, elle ne régule pas. Si la supervision s'arrête, l'automate continue de chauffer la pièce.
+- La régulation en priorité 16 est la voix la plus faible. Un opérateur (priorité 8, *Manual Operator*) ou une sécurité peut la couvrir sans arrêter le programme. Au relâchement (NULL en 8), la régulation reprend aussitôt, puisqu'elle n'a jamais cessé d'écrire en 16.
+- L'automate publie la valeur effective, pas sa décision : c'est le forçage qui part vers la pièce quand il existe.
+- L'hystérésis évite que le relais claque en continu autour de la consigne.
+- `chauffage/set` a cinq niveaux de topic : l'ingest (`bt/+/+/+`) l'ignore. Un ordre n'est pas une mesure. L'état réel du chauffage, lui, est enregistré.
+- Le jour où le radar et le relais seront câblés dans ma chambre, la même régulation s'appliquera : seuls les topics changent.
+
+**Écarté** :
+- **Un seul script** pièce + régulation + BACnet : plus court, mais il mélange le bâtiment physique et son pilotage. On ne pourrait plus remplacer la pièce simulée par la vraie.
+- **Une régulation PID** : utile pour une sortie progressive (vanne 0-100 %), pas pour un chauffage tout-ou-rien.
+- **Les objets du bureau dans l'appareil 103** (comme un automate d'étage) : possible, mais un appareil par pièce garde la même logique que pour la chambre.
+
+**Conséquences** :
+- Chaque objet analogique doit avoir un `covIncrement` (0,1 °C ici). Sans lui, bacpypes3 plante dès que YABE s'abonne en COV (`Real - NoneType`). Corrigé aussi dans `bacnet/appareil.py`, avec un incrément par point.
+- Le pas de 5 s et le retard d'un pas entre l'ordre et la pièce provoquent un dépassement (environ 20,7 °C pour une limite haute de 20,5).
+- BACnet ne se lance jamais sur le réseau du travail (risque de conflit avec la vraie GTB du bâtiment). Là-bas, uniquement sur `127.0.0.1`.
+- Le simulateur, Mosquitto, l'ingest et Grafana doivent tourner sur la même machine que l'automate. YABE tourne sur une autre machine (pas de port 47808 partagé).
+- Dans YABE, `priority-array` est en lecture seule : on écrit dans `present-value` avec une priorité choisie dans les réglages. YABE n'envoie rien si la valeur saisie est identique à celle affichée.
