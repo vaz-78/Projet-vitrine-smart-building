@@ -6,19 +6,19 @@ from bacpypes3.local.analog import AnalogInputObject
 from bacpypes3.local.analog import AnalogValueObjectCmd
 
 POINTS = [
-    # (point MQTT, numéro, unité, description)
-    ("temperature", 1, "degrees-celsius", "temperature de la chambre 03 au premier étage (BME280)"),
-    ("humidity", 2, "percent-relative-humidity", "humidite de la chambre 03 au premier étage (BME280)"),
-    ("pressure", 3, "hectopascals", "pression atmospherique de la chambre 03 au premier étage (BME280)"),
-    ("co2", 4, "parts-per-million", "co2 de la chambre 03 au premier étage (SCD40)"),
-    ("temperature-xymd02", 5, "degrees-celsius", "temperature de la chambre 03 au premier étage (XY-MD02, Modbus)"),
-    ("humidity-xymd02", 6, "percent-relative-humidity", "humidite de la chambre 03 au premier étage (XY-MD02, Modbus)"),
-    ("voltage", 7, "volts", "tension de la prise de mesure de la chambre 03 (PZEM-016)"),
-    ("current", 8, "amperes", "courant de la prise de mesure de la chambre 03 (PZEM-016)"),
-    ("power", 9, "watts", "puissance active de la prise de mesure de la chambre 03 (PZEM-016)"),
-    ("energy", 10, "watt-hours", "energie cumulee de la prise de mesure de la chambre 03 (PZEM-016)"),
-    ("frequency", 11, "hertz", "frequence du reseau sur la prise de mesure de la chambre 03 (PZEM-016)"),
-    ("power-factor", 12, "power-factor", "facteur de puissance de la prise de mesure de la chambre 03 (PZEM-016)"),
+    # (point MQTT, numéro, unité, description, covIncrement)
+    ("temperature", 1, "degrees-celsius", "temperature de la chambre 03 au premier étage (BME280)", 0.1),
+    ("humidity", 2, "percent-relative-humidity", "humidite de la chambre 03 au premier étage (BME280)", 1),
+    ("pressure", 3, "hectopascals", "pression atmospherique de la chambre 03 au premier étage (BME280)", 0.5),
+    ("co2", 4, "parts-per-million", "co2 de la chambre 03 au premier étage (SCD40)", 20),
+    ("temperature-xymd02", 5, "degrees-celsius", "temperature de la chambre 03 au premier étage (XY-MD02, Modbus)", 0.1),
+    ("humidity-xymd02", 6, "percent-relative-humidity", "humidite de la chambre 03 au premier étage (XY-MD02, Modbus)", 1),
+    ("voltage", 7, "volts", "tension de la prise de mesure de la chambre 03 (PZEM-016)", 1),
+    ("current", 8, "amperes", "courant de la prise de mesure de la chambre 03 (PZEM-016)", 0.05),
+    ("power", 9, "watts", "puissance active de la prise de mesure de la chambre 03 (PZEM-016)", 5),
+    ("energy", 10, "watt-hours", "energie cumulee de la prise de mesure de la chambre 03 (PZEM-016)", 10),
+    ("frequency", 11, "hertz", "frequence du reseau sur la prise de mesure de la chambre 03 (PZEM-016)", 0.1),
+    ("power-factor", 12, "power-factor", "facteur de puissance de la prise de mesure de la chambre 03 (PZEM-016)", 0.01),
     ]
 
 async def main():
@@ -26,12 +26,13 @@ async def main():
     app = Application.from_args(args)
 
     objets = {}
-    for point, numero, unite, description in POINTS:
+    for point, numero, unite, description, increment in POINTS:
         objet = AnalogInputObject(
             objectIdentifier=f"analog-input,{numero}",  
             objectName=f"r1-chambre-03.{point}",        
             presentValue=0.0,
             units=unite,
+            covIncrement=increment,
             description=description,
         )
         app.add_object(objet)
@@ -43,6 +44,7 @@ async def main():
                 presentValue=19.0,
                 relinquishDefault=19.0,
                 units="degrees-celsius",
+                covIncrement=0.1,
                 description="consigne de la temperature de la chambre 03 au premier étage",
             )
     
