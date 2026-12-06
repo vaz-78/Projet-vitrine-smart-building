@@ -5,8 +5,8 @@
     "name": "vazr77t",
     "namespace": "default",
     "uid": "39f6c8ed-1266-459a-acde-32fc0fd258c3",
-    "resourceVersion": "1796582147324019",
-    "generation": 5,
+    "resourceVersion": "1796595976147019",
+    "generation": 7,
     "creationTimestamp": "2026-11-30T21:11:06Z",
     "labels": {
       "grafana.app/deprecatedInternalID": "1811732019453952"
@@ -21,7 +21,7 @@
       "grafana.app/sourcePath": "/etc/grafana/provisioning/dashboards/chambre.json",
       "grafana.app/sourceTimestamp": "1794676614000",
       "grafana.app/updatedBy": "user:fg2bv9wqyp534b",
-      "grafana.app/updatedTimestamp": "2026-12-06T18:35:47Z"
+      "grafana.app/updatedTimestamp": "2026-12-06T22:26:16Z"
     }
   },
   "spec": {
@@ -360,7 +360,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT ts AS \"time\", point AS metric, value\r\nFROM measurements\r\nWHERE point IN ('presence', 'relay')\r\n  AND $__timeFilter(ts)\r\n  AND space = '$piece'\r\nORDER BY ts;",
+                        "rawSql": "SELECT $__timeGroupAlias(ts, '1m', previous),\r\n       point AS metric,\r\n       max(value) AS value\r\nFROM measurements\r\nWHERE point IN ('presence', 'relay')\r\n  AND $__timeFilter(ts)\r\n  AND space = '$piece'\r\nGROUP BY 1, 2\r\nORDER BY 1;",
                         "sql": {
                           "columns": [
                             {
@@ -552,7 +552,7 @@
     "tags": [],
     "timeSettings": {
       "timezone": "browser",
-      "from": "now-1h",
+      "from": "now-6h",
       "to": "now",
       "autoRefresh": "",
       "autoRefreshIntervals": [
