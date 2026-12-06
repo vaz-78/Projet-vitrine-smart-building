@@ -219,3 +219,34 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - BACnet ne se lance jamais sur le réseau du travail (risque de conflit avec la vraie GTB du bâtiment). Là-bas, uniquement sur `127.0.0.1`.
 - Le simulateur, Mosquitto, l'ingest et Grafana doivent tourner sur la même machine que l'automate. YABE tourne sur une autre machine (pas de port 47808 partagé).
 - Dans YABE, `priority-array` est en lecture seule : on écrit dans `present-value` avec une priorité choisie dans les réglages. YABE n'envoie rien si la valeur saisie est identique à celle affichée.
+
+## 2026-12-06 : présence et relais réels dans la chambre
+
+**Contexte** : jusqu'ici, la chambre ne faisait que mesurer. Un radar LD2410C (présence) et un relais 5 V ont été ajoutés sur node-01 : pour la première fois, le système agit sur la pièce au lieu de la regarder. Il faut décider comment l'ordre et l'état circulent, ce que fait le relais au démarrage, et où vit la règle « pièce vide → on coupe ».
+
+**Décision** :
+- **Câblage** : radar en UART (TX radar → GPIO16, RX radar → GPIO17, 256 000 bauds), relais sur GPIO26, cavalier en déclenchement niveau haut. Radar et relais alimentés en 5 V par VIN, sur un rail séparé du 3,3 V des capteurs I2C.
+- **Points** : `presence` (capteur `has_target` du radar, personne qui bouge ou immobile) et `relay`, publiés en `ON`/`OFF`.
+- **État et ordre séparés** : node-01 publie l'état réel sur `bt/home/r1-chambre-03/relay`, et reçoit les ordres sur `bt/home/r1-chambre-03/relay/set`.
+- **Au démarrage, relais coupé** : `restore_mode: ALWAYS_OFF`.
+- **Ingest** : `ON`/`OFF` traduits en `1`/`0` avant le contrôle des bornes (dictionnaire `ETATS`). `relay` ajouté aux points connus.
+- **Règle d'inoccupation dans Node-RED** : `presence` → nœud `trigger` (rien au départ, puis `OFF` après 1 min, annulé si `ON` arrive) → `relay/set` en QoS 1. En test seulement, un second `trigger` rallume le relais si la présence dure 30 s (annulé si `OFF` arrive).
+- **Grafana** : panneau *State timeline* présence + relais.
+
+**Pourquoi** :
+- **État vs ordre** : ce qu'on demande n'est pas forcément ce qui se passe (ESP32 hors ligne, relais bloqué, ordre perdu). La supervision doit afficher la réalité, donc l'état publié par l'appareil, pas l'ordre envoyé. C'est la même idée qu'en BACnet, où l'on commande un objet avec une priorité et où l'on lit sa valeur effective. Deux topics évitent aussi qu'un appareil prenne son propre état pour un ordre. Avec cinq niveaux, `relay/set` est ignoré par l'ingest (`bt/+/+/+`) : un ordre n'est pas une mesure.
+- **`ALWAYS_OFF`** : après une coupure de courant, le relais ne doit pas se réactiver tout seul. Selon l'objet branché dessus (lampe la nuit, chauffage), ce serait gênant ou dangereux. C'est la position de repli de l'actionneur.
+- **Détection d'absence en version finale** (allumage manuel, extinction automatique) : rien de ce qui sera branché sur ce relais n'a vocation à s'allumer à mon arrivée. La détection de présence (allumage automatique) n'a été montée que pour l'essai.
+- **Temporisations** : 1 min suffit à confirmer que je suis vraiment parti ; un aller-retour bref annule la coupure. 30 s de présence continue avant allumage filtrent un simple passage. Ces valeurs ont été choisies pour tester vite ; elles se règlent dans Node-RED sans toucher à l'ESP32.
+- **QoS 1** : un ordre ne doit pas se perdre. Un doublon est sans effet (couper un relais déjà coupé ne change rien), donc le QoS 2 n'apporte rien.
+- **Deux temporisations empilées** : celle du radar (quelques secondes) filtre le signal du capteur ; celle de Node-RED est une décision de gestion. Elles ne se remplacent pas.
+
+**Écarté** :
+- **Piloter le radiateur avec ce relais** : un radiateur tire plusieurs ampères pendant des heures. Ce module, posé à côté d'une breadboard, n'est pas fait pour ça (risque d'échauffement), et ce serait du 230 V à nu. Le radiateur sera piloté plus tard par son fil pilote, avec un module certifié.
+- **Un seul topic pour l'ordre et l'état** : on ne distinguerait plus ce qui est demandé de ce qui est réellement fait.
+- **`has_still_target` seul** : la pièce paraîtrait vide pendant que je marche. **`has_moving_target` seul** : elle paraîtrait vide dès que je m'assois.
+
+**Conséquences** :
+- Node-RED sert à prototyper vite. À terme, la règle ira dans l'automate BACnet de la chambre, comme pour le bureau simulé : présence en `binary-input`, relais en `binary-output` commandable avec son tableau de priorités. Une GTB pourra alors lire la règle, la forcer et la relâcher, ce qu'elle ne peut pas faire avec un flux Node-RED.
+- Le radar est très sensible : il a pris les ventilateurs du PC pour une personne immobile (présence bloquée à `ON`). Il doit être placé loin du PC, et ses seuils et sa distance maximale seront réglés à sa place définitive.
+- Présence et relais ne sont publiés qu'au changement d'état. Dans Grafana, une fenêtre courte peut être vide alors que l'état est connu, et il faut relier les valeurs nulles pour qu'un état tienne jusqu'au suivant.
