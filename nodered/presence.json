@@ -1,0 +1,149 @@
+[
+    {
+        "id": "65ac773b1c011d41",
+        "type": "tab",
+        "label": "Flux 1",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "afb85724bb90681c",
+        "type": "mqtt in",
+        "z": "65ac773b1c011d41",
+        "name": "",
+        "topic": "bt/home/r1-chambre-03/presence",
+        "qos": "2",
+        "datatype": "utf8",
+        "broker": "d5199941427c954b",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 190,
+        "y": 520,
+        "wires": [
+            [
+                "b4841e7dceb11482",
+                "9be460335a8ef74f"
+            ]
+        ]
+    },
+    {
+        "id": "b4841e7dceb11482",
+        "type": "trigger",
+        "z": "65ac773b1c011d41",
+        "name": "",
+        "op1": "",
+        "op2": "OFF",
+        "op1type": "nul",
+        "op2type": "str",
+        "duration": "1",
+        "extend": false,
+        "overrideDelay": false,
+        "units": "min",
+        "reset": "ON",
+        "bytopic": "all",
+        "topic": "topic",
+        "outputs": 1,
+        "x": 520,
+        "y": 520,
+        "wires": [
+            [
+                "bd3aa34040c7c43c",
+                "5915ceb9b14a73d3"
+            ]
+        ]
+    },
+    {
+        "id": "bd3aa34040c7c43c",
+        "type": "mqtt out",
+        "z": "65ac773b1c011d41",
+        "name": "",
+        "topic": "bt/home/r1-chambre-03/relay/set",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "d5199941427c954b",
+        "x": 930,
+        "y": 520,
+        "wires": []
+    },
+    {
+        "id": "5915ceb9b14a73d3",
+        "type": "debug",
+        "z": "65ac773b1c011d41",
+        "name": "debug 2",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 860,
+        "y": 600,
+        "wires": []
+    },
+    {
+        "id": "9be460335a8ef74f",
+        "type": "trigger",
+        "z": "65ac773b1c011d41",
+        "name": "",
+        "op1": "",
+        "op2": "ON",
+        "op1type": "nul",
+        "op2type": "str",
+        "duration": "30",
+        "extend": false,
+        "overrideDelay": false,
+        "units": "s",
+        "reset": "OFF",
+        "bytopic": "all",
+        "topic": "topic",
+        "outputs": 1,
+        "x": 520,
+        "y": 440,
+        "wires": [
+            [
+                "bd3aa34040c7c43c"
+            ]
+        ]
+    },
+    {
+        "id": "d5199941427c954b",
+        "type": "mqtt-broker",
+        "name": "Mqtt",
+        "broker": "mosquitto:1880",
+        "port": 1883,
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    }
+]

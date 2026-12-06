@@ -4,12 +4,12 @@
   "metadata": {
     "name": "vazr77t",
     "namespace": "default",
-    "uid": "7fa60cf8-e4cb-4a45-8c28-6b83d229aea6",
-    "resourceVersion": "1794676604199998",
-    "generation": 12,
-    "creationTimestamp": "2026-10-30T22:53:32Z",
+    "uid": "39f6c8ed-1266-459a-acde-32fc0fd258c3",
+    "resourceVersion": "1796582147324019",
+    "generation": 5,
+    "creationTimestamp": "2026-11-30T21:11:06Z",
     "labels": {
-      "grafana.app/deprecatedInternalID": "4114285520183296"
+      "grafana.app/deprecatedInternalID": "1811732019453952"
     },
     "annotations": {
       "grafana.app/createdBy": "access-policy:service",
@@ -17,11 +17,11 @@
       "grafana.app/managerAllowsEdits": "true",
       "grafana.app/managerId": "building-twin",
       "grafana.app/saved-from-ui": "Grafana v13.1.8 (59df467025)",
-      "grafana.app/sourceChecksum": "d716271fa4dd7f7f424481543f3faa77",
+      "grafana.app/sourceChecksum": "c77efb7888ea422afa52c0562a198fb3",
       "grafana.app/sourcePath": "/etc/grafana/provisioning/dashboards/chambre.json",
-      "grafana.app/sourceTimestamp": "1794416625000",
+      "grafana.app/sourceTimestamp": "1794676614000",
       "grafana.app/updatedBy": "user:fg2bv9wqyp534b",
-      "grafana.app/updatedTimestamp": "2026-11-14T17:16:44Z"
+      "grafana.app/updatedTimestamp": "2026-12-06T18:35:47Z"
     }
   },
   "spec": {
@@ -333,6 +333,171 @@
             }
           }
         }
+      },
+      "panel-3": {
+        "kind": "Panel",
+        "spec": {
+          "id": 3,
+          "title": "presence",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "timescaledb"
+                      },
+                      "spec": {
+                        "dataset": "building_twin",
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "SELECT ts AS \"time\", point AS metric, value\r\nFROM measurements\r\nWHERE point IN ('presence', 'relay')\r\n  AND $__timeFilter(ts)\r\n  AND space = '$piece'\r\nORDER BY ts;",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "state-timeline",
+            "version": "13.1.8",
+            "spec": {
+              "options": {
+                "alignValue": "left",
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "displayMode": "list",
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "mergeValues": true,
+                "rowHeight": 0.9,
+                "showValue": "auto",
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "single",
+                  "sort": "none"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "mappings": [
+                    {
+                      "type": "value",
+                      "options": {
+                        "0": {
+                          "text": "Absent",
+                          "color": "text",
+                          "index": 1
+                        },
+                        "1": {
+                          "text": "Présent",
+                          "color": "green",
+                          "index": 0
+                        }
+                      }
+                    }
+                  ],
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 80,
+                        "color": "red"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "continuous-GrYlRd"
+                  },
+                  "custom": {
+                    "axisPlacement": "auto",
+                    "fillOpacity": 70,
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineWidth": 0,
+                    "spanNulls": true
+                  }
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "relay"
+                    },
+                    "properties": [
+                      {
+                        "id": "mappings",
+                        "value": [
+                          {
+                            "options": {
+                              "0": {
+                                "color": "text",
+                                "index": 1,
+                                "text": "OFF"
+                              },
+                              "1": {
+                                "color": "green",
+                                "index": 0,
+                                "text": "ON"
+                              }
+                            },
+                            "type": "value"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "layout": {
@@ -362,6 +527,19 @@
               "element": {
                 "kind": "ElementReference",
                 "name": "panel-2"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 0,
+              "y": 8,
+              "width": 12,
+              "height": 8,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-3"
               }
             }
           }
