@@ -1,11 +1,17 @@
 import asyncio
 import aiomqtt
+import sys
+import os
 from bacpypes3.argparse import SimpleArgumentParser
 from bacpypes3.app import Application
 from bacpypes3.local.analog import AnalogInputObject
 from bacpypes3.local.analog import AnalogValueObjectCmd
 from bacpypes3.local.binary import BinaryInputObject, BinaryOutputObject
 from bacpypes3.basetypes import BinaryPV
+
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 POINTS = [
     # (point MQTT, numéro, unité, description, covIncrement)
@@ -115,12 +121,13 @@ async def main():
         app.add_object(objet) 
     
     try:
-        async with aiomqtt.Client("192.168.1.74") as client:
+        async with aiomqtt.Client(os.environ.get("MQTT_HOST", "localhost")) as client:
             await asyncio.gather(ecouter_mesures(client, objets, presence_bi), surveiller_absence(client, presence_bi, relay_bo, delai_av)),    
 
     finally:
         app.close()
 
-asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 asyncio.run(main())
