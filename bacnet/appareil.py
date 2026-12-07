@@ -4,6 +4,8 @@ from bacpypes3.argparse import SimpleArgumentParser
 from bacpypes3.app import Application
 from bacpypes3.local.analog import AnalogInputObject
 from bacpypes3.local.analog import AnalogValueObjectCmd
+from bacpypes3.local.binary import BinaryInputObject, BinaryOutputObject
+from bacpypes3.basetypes import BinaryPV
 
 POINTS = [
     # (point MQTT, numéro, unité, description, covIncrement)
@@ -21,7 +23,46 @@ POINTS = [
     ("power-factor", 12, "power-factor", "facteur de puissance de la prise de mesure de la chambre 03 (PZEM-016)", 0.01),
     ]
 
+
+async def surveiller_absence(client, presence_bi, relay_bo, delai_av):
+    vide_depuis = 0        # secondes passées dans une pièce vide
+    deja_eteint = False    # a-t-on déjà envoyé le OFF pour cette absence ?
+    while True:
+        await asyncio.sleep(1)
+        if presence_bi.presentValue == BinaryPV.active:
+            vide_depuis = 0     # quelqu'un est là : on réarme
+            deja_eteint = False      # la prochaine absence pourra éteindre à nouveau
+            continue
+        vide_depuis = vide_depuis + 1
+        if vide_depuis >= delai_av.presentValue and not deja_eteint:
+            relay_bo.presentValue = "inactive"
+            await client.publish("bt/home/r1-chambre-03/relay/set", "OFF", qos=1)
+            deja_eteint = True
+
+async def ecouter_mesures(client, objets, presence_bi):
+    await client.subscribe("bt/home/r1-chambre-03/+")
+    async for message in client.messages:
+
+        topic = message.topic.value.split("/")
+        point = topic[3]
+        if point == "presence":
+            if message.payload.decode() == "ON":
+                presence_bi.presentValue = "active"
+            else:
+                presence_bi.presentValue = "inactive"
+            continue
+        if point not in objets:
+            continue
+        try:
+            valeur = float(message.payload)
+            objets[point].presentValue = valeur
+
+        except ValueError:
+            print("Erreur message :", point, message.payload)
+            continue
+
 async def main():
+
     args = SimpleArgumentParser().parse_args()
     app = Application.from_args(args)
 
@@ -39,33 +80,44 @@ async def main():
         objets[point] = objet
 
     consigne_temperature = AnalogValueObjectCmd(
-                objectIdentifier="analog-value,1",
-                objectName="r1-chambre-03.consigne-temperature",
-                presentValue=19.0,
-                relinquishDefault=19.0,
-                units="degrees-celsius",
-                covIncrement=0.1,
-                description="consigne de la temperature de la chambre 03 au premier étage",
-            )
+        objectIdentifier="analog-value,1",
+        objectName="r1-chambre-03.consigne-temperature",
+        presentValue=19.0,
+        relinquishDefault=19.0,
+        units="degrees-celsius",
+        covIncrement=0.1,
+        description="consigne de la temperature de la chambre 03 au premier étage",
+    )
+    presence_bi = BinaryInputObject(
+        objectIdentifier="binary-input,1",
+        objectName="r1-chambre-03.presence",
+        presentValue="inactive",
+        description="présence dans la chambre 03 au premier étage",
+    )
+    relay_bo = BinaryOutputObject(
+        objectIdentifier="binary-output,1",
+        objectName="r1-chambre-03.relay",
+        presentValue="inactive",
+        relinquishDefault="inactive",   # que doit faire le relais quand plus personne ne commande ?
+        description="commande du relais de la chambre 03 au premier étage",
+    )
+    delai_av = AnalogValueObjectCmd(
+        objectIdentifier="analog-value,2",
+        objectName="r1-chambre-03.delai-inoccupation",
+        presentValue=60.0,
+        relinquishDefault=60.0,
+        units="seconds",
+        covIncrement=1,
+        description="consigne délai de temps avant extinction quand la pièce devient vide dans la chambre 03 au premier étage",
+    )
     
-    app.add_object(consigne_temperature)       
+    for objet in (consigne_temperature, presence_bi, relay_bo, delai_av):
+        app.add_object(objet) 
     
     try:
         async with aiomqtt.Client("192.168.1.74") as client:
-            await client.subscribe("bt/home/r1-chambre-03/+")
-            async for message in client.messages:
-                topic = message.topic.value.split("/")
-                point = topic[3]
-                if point not in objets:
-                    continue
-                try:
-                    valeur = float(message.payload)
-                    objets[point].presentValue = valeur
+            await asyncio.gather(ecouter_mesures(client, objets, presence_bi), surveiller_absence(client, presence_bi, relay_bo, delai_av)),    
 
-                except ValueError:
-                    print("Erreur message :", point, message.payload)
-                    continue
-         
     finally:
         app.close()
 
