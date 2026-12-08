@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import asyncpg
+import math
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,8 @@ def valider(capteur, texte):
     if texte in ETATS:
         texte = ETATS[texte]
     valeur_valide = float(texte)
+    if math.isnan(valeur_valide):
+        raise ValueError("valeur nan")
     minimum = BORNES[capteur][0]
     maximum = BORNES[capteur][1]
     if valeur_valide > maximum:
