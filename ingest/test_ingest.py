@@ -26,4 +26,4 @@ def test_bornes_invalide():
 
 def test_nan_refuse():
     with pytest.raises(ValueError):
-        valider("co2", "nan")
+        valider("co2", "nan")document.querySelector('#app').innerHTML = `
