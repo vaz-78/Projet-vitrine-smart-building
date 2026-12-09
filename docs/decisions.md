@@ -250,3 +250,34 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - Node-RED sert à prototyper vite. À terme, la règle ira dans l'automate BACnet de la chambre, comme pour le bureau simulé : présence en `binary-input`, relais en `binary-output` commandable avec son tableau de priorités. Une GTB pourra alors lire la règle, la forcer et la relâcher, ce qu'elle ne peut pas faire avec un flux Node-RED.
 - Le radar est très sensible : il a pris les ventilateurs du PC pour une personne immobile (présence bloquée à `ON`). Il doit être placé loin du PC, et ses seuils et sa distance maximale seront réglés à sa place définitive.
 - Présence et relais ne sont publiés qu'au changement d'état. Dans Grafana, une fenêtre courte peut être vide alors que l'état est connu, et il faut relier les valeurs nulles pour qu'un état tienne jusqu'au suivant.
+
+## 2026-12-09 : viewer 3D de la chambre avec That Open Engine
+
+**Contexte** : le jumeau avait ses deux moitiés (le modèle Brick issu de la maquette et les mesures dans TimescaleDB), reliées par l'API, mais rien ne les montrait ensemble. La roadmap prévoyait une visualisation 3D légère : la maquette dans le navigateur, avec les mesures affichées sur les espaces.
+
+**Décision** :
+- **Bibliothèque** : That Open Engine (`@thatopen/components` 3.6, `@thatopen/fragments`, `web-ifc`, `three`), dans un projet JavaScript séparé, `viewer/`, servi par Vite (`npm run dev`, port 5173), hors de Docker.
+- **Chargement** : la maquette `chambre.ifc` est lue directement et convertie en Fragments (le format d'affichage de That Open) à chaque ouverture de la page. Les fichiers nécessaires (`web-ifc.wasm`, `worker.mjs`, la maquette) sont copiés dans `viewer/public/` et ne sont pas versionnés.
+- **Lien 3D ↔ données par le nom de l'espace** : le viewer cherche dans la maquette les objets de catégorie `IFCSPACE`, garde celui dont l'attribut `Name` vaut `r1-chambre-03`, puis interroge `GET /spaces/r1-chambre-03`.
+- **Rendu** : tous les objets passent à 15 % d'opacité sauf l'espace, coloré selon le CO2 : vert sous 1000 ppm, orange sous 1200 ppm, rouge au-delà, **blanc si la mesure est périmée**. Un panneau liste toutes les mesures (avec l'âge des valeurs périmées), une légende fixe rappelle les couleurs.
+- **Rafraîchissement** : la page redemande les mesures toutes les 10 s (`setInterval`).
+- **CORS** : l'API autorise l'origine `http://localhost:5173`, en lecture seule (`allow_methods=["GET"]`).
+
+**Pourquoi** :
+- **That Open Engine** : c'est la suite d'IFC.js, open source, faite pour l'IFC dans le navigateur (lecture des attributs, catégories, couleurs par objet). Une bibliothèque 3D générique comme three.js seule ne sait pas lire un IFC ; un logiciel BIM ne se branche pas sur une API.
+- **Le nom de l'espace comme clé** : c'est déjà l'identifiant de la pièce dans les topics MQTT, dans Brick et dans l'API. Le reprendre dans la maquette fait de la 3D une vue de plus sur le même identifiant, sans table de correspondance à maintenir. Le numéro interne de l'objet (`localId`, ici 102) est écarté : c'est le numéro de ligne dans le fichier IFC, il peut changer à chaque export depuis Revit. Le GlobalId est stable lui aussi et figure déjà dans `chambre.ttl`, mais il n'est pas lisible par un humain.
+- **Blanc pour « périmée »** : une ancienne valeur basse afficherait du vert, donc une pièce rassurante sur une donnée qui ne décrit plus rien. Pour un exploitant, « je ne sais pas » doit se voir.
+- **Polling toutes les 10 s** : l'API ne sait que répondre à des requêtes, et le CO2 évolue en minutes. Le polling suffit et ne demande rien de plus côté serveur.
+- **CORS limité** : le navigateur bloque une page qui lit une autre origine (autre port) si celle-ci ne l'autorise pas. On autorise exactement l'origine du viewer, et seulement la lecture, plutôt que `*`.
+- **Fichiers copiés non versionnés** : la maquette a déjà sa source dans `model/`, le wasm et le worker viennent de `node_modules/`. Les versionner ferait des doublons de plusieurs Mo qui se désynchronisent.
+
+**Écarté** :
+- **WebSocket ou abonnement MQTT direct depuis le navigateur** : du temps réel à la seconde n'apporte rien pour du CO2, et brancher le navigateur sur le broker contournerait l'API, donc le modèle Brick.
+- **Convertir une fois en `.frag` et charger ce fichier** (méthode recommandée par That Open pour la production) : la maquette fait 5 Mo et se convertit en quelques secondes. Ça vaudra le coup sur un vrai bâtiment.
+- **Mettre le viewer dans Docker** : utile pour un déploiement, inutile en développement, où Vite recharge la page à chaque sauvegarde.
+
+**Conséquences** :
+- Le viewer ne connaît qu'une pièce, écrite en dur. Pour un bâtiment, il faudra partir de `GET /spaces` et colorer chaque `IfcSpace` dont le nom figure dans la liste. C'est possible sans changer l'API, à condition que chaque espace de la maquette soit nommé selon la convention.
+- Le nom saisi dans Revit devient une donnée critique : une faute de frappe casse le lien sans erreur visible (`trouverEspace` renvoie `null`). Un contrôle « chaque `IfcSpace` existe dans Brick » aurait sa place dans `model/valider_ttl.py`.
+- Après une modification de la maquette, il faut recopier `chambre.ifc` dans `viewer/public/` (en plus de régénérer `chambre.ttl`).
+- Si le viewer change de port ou d'adresse, il faut ajouter la nouvelle origine dans `api/main.py` et reconstruire l'API.

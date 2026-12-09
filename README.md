@@ -12,6 +12,8 @@ ESP32 node-01 (BME280, SCD40) ──┐
 simulateur (bureau virtuel) ────┘                     └─> Node-RED ─> ntfy (alerte CO2)   │
                                                                                           ├─> API du jumeau (FastAPI)
 maquette Revit ─> IFC ─> model/ifc_vers_brick.py ─> model/chambre.ttl (Brick) ────────────┘
+                                                                                          │
+maquette IFC ─> viewer 3D (navigateur, That Open Engine) <── GET /spaces/{id} ────────────┘
 ```
 
 - Topics MQTT : `bt/<bâtiment>/<pièce>/<point>`, valeur brute (ex. `bt/home/r1-chambre-03/co2` → `1133`). Le simulateur publie sous `bt/sim/r0-bureau-01/co2`.
@@ -60,6 +62,7 @@ Au premier lancement, la base est créée automatiquement (table `measurements` 
 | ESPHome | http://localhost:6052 | configuration et flash de l'ESP32 |
 | Mosquitto | `localhost:1883` | broker MQTT (pas d'interface web) |
 | API du jumeau | http://localhost:8000/docs | documentation interactive de l'API (tester les routes dans le navigateur) |
+| Viewer 3D | http://localhost:5173 | la chambre en 3D, colorée selon son CO2 (à lancer à part, voir plus bas) |
 | TimescaleDB | `127.0.0.1:5432` | base PostgreSQL (accessible depuis ce PC uniquement) |
 
 Suivre l'ingestion en direct : `docker compose logs -f ingest`
@@ -106,6 +109,65 @@ docker compose up -d timescaledb api
 docker compose exec timescaledb psql -U valfld -d building_twin -f /docker-entrypoint-initdb.d/300_fastapi_reader.sql
 docker compose restart api
 ```
+
+## Le viewer 3D
+
+Le viewer affiche la maquette IFC de la chambre dans le navigateur et la colore selon son CO2 en direct. C'est la vitrine du lien entre le modèle et les données : la 3D vient de l'IFC, les valeurs viennent de l'API.
+
+![viewer](docs/viewer.png)
+
+| Couleur | Signification |
+|---|---|
+| vert | CO2 sous 1000 ppm |
+| orange | entre 1000 et 1200 ppm |
+| rouge | 1200 ppm ou plus |
+| blanc | mesure périmée : on ne sait pas |
+
+Un panneau liste toutes les mesures de la pièce (avec l'âge des valeurs périmées) et une légende rappelle les couleurs. La page interroge l'API toutes les 10 secondes.
+
+**Comment la pièce 3D retrouve ses mesures** : l'espace de la maquette (`IfcSpace`) s'appelle `r1-chambre-03`. C'est aussi son identifiant dans le modèle Brick et dans l'API. Le viewer cherche dans la maquette l'espace qui porte ce nom, puis demande `GET /spaces/r1-chambre-03`.
+
+**Lancer** (en plus de la stack Docker, qui doit tourner pour l'API). Il faut [Node.js](https://nodejs.org) en version LTS :
+
+```bash
+cd viewer
+npm install
+```
+
+Le viewer a besoin de trois fichiers dans `viewer/public/`, qui ne sont pas dans le dépôt parce que ce sont des copies (la maquette existe déjà dans `model/`, les deux autres viennent des bibliothèques installées par `npm install`) :
+
+```bash
+# Windows (PowerShell)
+Copy-Item node_modules\web-ifc\web-ifc.wasm, node_modules\web-ifc\web-ifc-mt.wasm public\
+Copy-Item node_modules\@thatopen\fragments\dist\Worker\worker.mjs public\
+Copy-Item ..\model\chambre.ifc public\
+
+# Linux / macOS
+cp node_modules/web-ifc/web-ifc.wasm node_modules/web-ifc/web-ifc-mt.wasm public/
+cp node_modules/@thatopen/fragments/dist/Worker/worker.mjs public/
+cp ../model/chambre.ifc public/
+```
+
+- `web-ifc.wasm` : le lecteur d'IFC, compilé pour le navigateur.
+- `worker.mjs` : convertit l'IFC en arrière-plan sans figer la page.
+
+À refaire après une mise à jour des bibliothèques ou une modification de la maquette. Puis :
+
+```bash
+npm run dev
+```
+
+et ouvrir http://localhost:5173.
+
+**Tester sans capteur** : publier une fausse mesure, qui traverse toute la chaîne comme une vraie (MQTT, ingest, base, API) :
+
+```bash
+docker compose exec mosquitto mosquitto_pub -t bt/home/r1-chambre-03/co2 -m 1500
+```
+
+La pièce passe au rouge en 10 secondes au plus, puis au blanc après 2 minutes sans nouvelle mesure.
+
+**Page blanche ou erreur `Access-Control-Allow-Origin` dans la console (F12)** : le navigateur bloque la page (port 5173) quand elle lit l'API (port 8000), sauf si l'API autorise cette origine. L'API n'autorise que `http://localhost:5173` (`CORSMiddleware` dans `api/main.py`). Si Vite a pris un autre port, ou si l'API n'a pas été reconstruite (`docker compose up -d --build api`), l'appel est bloqué.
 
 ## Régénérer le modèle Brick
 
