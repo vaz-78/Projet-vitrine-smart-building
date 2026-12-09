@@ -1,0 +1,8 @@
+body { margin: 0; }
+#app { width: 100vw; height: 100vh; }
+
+#panneau { position: absolute; top: 16px; left: 16px; padding: 12px;
+  background: rgba(0,0,0,0.6); color: white; font-family: sans-serif; border-radius: 8px; }
+
+#legende { position: absolute; bottom: 75px; left: 16px; padding: 12px;
+background: rgba(0,0,0,0.6); color: white; font-family: sans-serif; border-radius: 8px; }

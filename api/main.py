@@ -5,6 +5,7 @@ import os
 import asyncpg 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from fastapi.middleware.cors import CORSMiddleware
 
 SEUIL_DEFAULT = 120  # secondes
 
@@ -74,6 +75,11 @@ async def lifespan(app):
     await app.state.pool.close()
 
 app = FastAPI(lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],  
+    allow_methods=["GET"],
+)
 
 
 @app.get("/health")
