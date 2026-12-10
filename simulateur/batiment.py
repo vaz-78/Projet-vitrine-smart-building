@@ -2,6 +2,7 @@ import asyncio
 import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
+import random
 
 import aiomqtt
 
@@ -68,7 +69,8 @@ async def boucle(client):
         co2 = prochain_co2(co2, occupants)
         temperature = prochaine_temperature(temperature, etat["chauffage"])
         presence = int(occupants > 0)
-        await client.publish(TOPIC_CO2, str((round(co2))))
+        mesure_co2 = co2 + random.gauss(0, 10)
+        await client.publish(TOPIC_CO2, str((round(mesure_co2))))
         await client.publish(TOPIC_TEMPERATURE, str((round(temperature, 2))))
         await client.publish(TOPIC_PRESENCE, presence)
         await client.publish(TOPIC_CHAUFFAGE, etat["chauffage"])

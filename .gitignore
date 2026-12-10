@@ -6,3 +6,4 @@ esphome/.esphome/
 .env
 commande
 .venv-windows/
+analyse/donnees/
