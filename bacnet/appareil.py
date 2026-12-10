@@ -10,8 +10,6 @@ from bacpypes3.local.binary import BinaryInputObject, BinaryOutputObject
 from bacpypes3.basetypes import BinaryPV
 
 
-if sys.platform == "win32":
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 POINTS = [
     # (point MQTT, numéro, unité, description, covIncrement)
@@ -42,7 +40,6 @@ async def surveiller_absence(client, presence_bi, relay_bo, delai_av):
         vide_depuis = vide_depuis + 1
         if vide_depuis >= delai_av.presentValue and not deja_eteint:
             relay_bo.presentValue = "inactive"
-            await client.publish("bt/home/r1-chambre-03/relay/set", "OFF", qos=1)
             deja_eteint = True
 
 async def ecouter_mesures(client, objets, presence_bi):
@@ -66,6 +63,21 @@ async def ecouter_mesures(client, objets, presence_bi):
         except ValueError:
             print("Erreur message :", point, message.payload)
             continue
+
+
+async def appliquer_ordre(client, relay_bo):
+    dernier = None                    # dernière valeur envoyée au relais
+    while True:
+        await asyncio.sleep(1)
+        valeur = relay_bo.presentValue          # la valeur gagnante
+        if valeur == dernier:              # rien n'a changé : on ne republie pas
+            continue
+        if valeur == BinaryPV.active:
+            ordre = "ON"
+        else:
+            ordre = "OFF"
+        await client.publish("bt/home/r1-chambre-03/relay/set", ordre, qos=1)
+        dernier = valeur
 
 async def main():
 
@@ -122,7 +134,8 @@ async def main():
     
     try:
         async with aiomqtt.Client(os.environ.get("MQTT_HOST", "localhost")) as client:
-            await asyncio.gather(ecouter_mesures(client, objets, presence_bi), surveiller_absence(client, presence_bi, relay_bo, delai_av)),    
+            await asyncio.gather(ecouter_mesures(client, objets, presence_bi), surveiller_absence(client, presence_bi, relay_bo, delai_av),
+            appliquer_ordre(client, relay_bo)),    
 
     finally:
         app.close()
