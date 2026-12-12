@@ -281,3 +281,40 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - Le nom saisi dans Revit devient une donnée critique : une faute de frappe casse le lien sans erreur visible (`trouverEspace` renvoie `null`). Un contrôle « chaque `IfcSpace` existe dans Brick » aurait sa place dans `model/valider_ttl.py`.
 - Après une modification de la maquette, il faut recopier `chambre.ifc` dans `viewer/public/` (en plus de régénérer `chambre.ttl`).
 - Si le viewer change de port ou d'adresse, il faut ajouter la nouvelle origine dans `api/main.py` et reconstruire l'API.
+
+## 2026-12-10 : la règle d'inoccupation passe de Node-RED à l'automate BACnet de la chambre
+
+**Contexte** : depuis le 6 décembre, la règle « pièce vide depuis 1 min → relais coupé » vivait dans Node-RED (nœud `trigger` sur `presence`, ordre `OFF` sur `relay/set`). Une GTB ne voit pas un flux Node-RED : elle ne peut ni lire la règle, ni changer sa temporisation, ni la forcer. Et si deux programmes publient sur `relay/set`, ils se battent.
+
+**Décision** : la règle est portée dans l'automate de la chambre (`bacnet/appareil.py`, instance 103), sans créer de second appareil (une pièce = un appareil).
+- Trois objets ajoutés :
+  - `binary-input,1` `r1-chambre-03.presence` : recopie du radar (`ON`/`OFF` en MQTT → `active`/`inactive` en BACnet) ;
+  - `binary-output,1` `r1-chambre-03.relay` : l'ordre du relais, **commandable** (16 priorités), `relinquish-default` = `inactive` ;
+  - `analog-value,2` `r1-chambre-03.delai-inoccupation` : la temporisation en secondes (60 par défaut), réglable depuis la GTB.
+- Trois tâches lancées ensemble (`asyncio.gather`) :
+  - `ecouter_mesures` : recopie les mesures MQTT dans les objets ;
+  - `surveiller_absence` : un compteur de secondes de pièce vide, remis à zéro dès qu'il y a quelqu'un. Quand il atteint le délai, il écrit `inactive` dans le BO, en priorité 16, **une seule fois par absence** (drapeau `deja_eteint`) ;
+  - `appliquer_ordre` : lit chaque seconde la valeur gagnante du BO et la publie sur `relay/set` (`ON`/`OFF`, QoS 1), **seulement quand elle change**.
+- **Détection d'absence** : l'automate ne fait qu'éteindre. L'allumage est manuel.
+- Qui écrit où : l'occupant qui allume en priorité **16** (même niveau que l'automate, le dernier qui écrit gagne) ; le forçage technicien en priorité **8**.
+- L'adresse du broker se lit dans la variable d'environnement `MQTT_HOST` (défaut `localhost`). La boucle asyncio propre à Windows n'est appliquée que sous Windows (`sys.platform == "win32"`), pour que le même fichier tourne aussi sous Linux.
+- Le flux d'inoccupation de Node-RED est désactivé.
+
+**Pourquoi** :
+- **Un seul maître sur `relay/set`** : le BO est la seule source de l'ordre, et une seule fonction le recopie vers le relais. L'automate et l'opérateur ne publient plus chacun de leur côté : ils écrivent dans le tableau de priorités, et BACnet tranche.
+- **Publier au changement, pas en boucle** : l'automate du bureau republie son ordre toutes les 5 s. Ici, ça recouperait le relais dans la seconde si quelqu'un le rallumait. Le relais n'est commandé que quand l'ordre change.
+- **La priorité 8 protège le forçage** : avant `appliquer_ordre`, `surveiller_absence` publiait `OFF` lui-même, sans regarder qui gagnait. Un forçage en 8 restait affiché dans la GTB, mais le relais s'éteignait quand même. Testé : forcé en 8, l'automate écrit en 16 et perd ; relâché, la valeur de la priorité 16 reprend la main et le relais s'éteint.
+- **La temporisation en objet BACnet** : on la règle depuis la GTB sans redémarrer le programme. Testé à 20 s depuis YABE.
+- **Une variable d'environnement pour le broker** : le même code tourne sur le portable, sur le PC fixe ou dans un conteneur, sans modifier le fichier.
+
+**Écarté** :
+- **Garder la règle dans Node-RED** : pratique pour prototyper, mais invisible et non forçable depuis une GTB.
+- **Un second appareil BACnet pour la règle** : deux appareils pour une seule pièce, ce n'est pas comme ça qu'on structure une GTB.
+- **Allumer à la présence** (détection de présence) : écarté le 6 décembre, le radar déclenche trop facilement (ventilateurs du PC, passage devant la porte).
+
+**Conséquences** :
+- **Un `ON` envoyé directement en MQTT contourne l'automate** : le BO reste `inactive`, l'absence suivante ne change rien à sa valeur, donc aucun `OFF` n'est publié et le relais reste allumé. Toute commande du relais doit passer par le BO. Plus tard, un retour d'état (lire `relay` et le comparer à l'ordre) pourra signaler l'écart.
+- Le BO affiche l'**ordre**, pas l'**état** réel du relais. Si l'ESP32 est débranché, le BO peut dire `active` alors que rien ne bouge.
+- Au démarrage, `appliquer_ordre` publie une fois la valeur du BO (`OFF`), puisqu'aucun ordre n'a encore été envoyé.
+- Une variable `MQTT_HOST` oubliée ne provoque **aucune erreur** : le programme se connecte au broker local et publie dans le vide (vu le 10 décembre). Le broker utilisé doit être affiché au démarrage.
+- Le radar perd une personne allongée et immobile. À venir : un mode nuit (de 22 h 30 à 7 h, la chambre est considérée comme occupée et la règle ne coupe pas).
