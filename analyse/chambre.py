@@ -40,5 +40,5 @@ if __name__ == "__main__":
     print(len(regulearise))
     print(regulearise["value"].isna().sum())
     print(co2.tail())
-    print(lisse.tail())
+    print(lisse.tail()())
 
