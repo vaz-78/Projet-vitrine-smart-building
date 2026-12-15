@@ -1,0 +1,72 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
+    
+
+  timescaledb:
+    image: timescale/timescaledb:2.30.1-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: valfld
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_GRAFANA: ${POSTGRES_PASSWORD_GRAFANA}
+      POSTGRES_PASSWORD_FASTAPI: ${POSTGRES_PASSWORD_FASTAPI}
+      POSTGRES_DB: building_twin
+    volumes:
+      - timescaledb:/var/lib/postgresql/data
+      - ./sql/100_measurements.sql:/docker-entrypoint-initdb.d/100_measurements.sql
+      - ./sql/200_grafana_reader.sql:/docker-entrypoint-initdb.d/200_grafana_reader.sql
+      - ./sql/300_fastapi_reader.sql:/docker-entrypoint-initdb.d/300_fastapi_reader.sql
+
+
+  grafana:
+    image: grafana/grafana:13.1.8
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: valfld
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      POSTGRES_PASSWORD_GRAFANA: ${POSTGRES_PASSWORD_GRAFANA}
+    volumes:
+      - grafana-storage:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+
+
+  ingest:
+    build: ./ingest
+    restart: unless-stopped
+    environment:
+      MQTT_HOST: mosquitto
+      POSTGRES_HOST: timescaledb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      - timescaledb
+      - mosquitto
+
+  simulateur:
+    restart: unless-stopped
+    build: ./simulateur
+    environment:
+      MQTT_HOST: mosquitto
+    depends_on:
+      - mosquitto
+
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: timescaledb
+      POSTGRES_PASSWORD_FASTAPI: ${POSTGRES_PASSWORD_FASTAPI}
+    volumes:
+      - ./model/chambre.ttl:/model/chambre.ttl
+    depends_on:
+      - timescaledb
+
+volumes:
+  timescaledb:
+  grafana-storage:
+  node-red-data:
+
