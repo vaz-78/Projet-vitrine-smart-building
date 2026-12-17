@@ -99,6 +99,7 @@ services:
       POSTGRES_PASSWORD_FASTAPI: ${POSTGRES_PASSWORD_FASTAPI}
     volumes:
       - ./model/chambre.ttl:/model/chambre.ttl
+      - ./model/bureau.ttl:/model/bureau.ttl
     depends_on:
       - timescaledb
 
