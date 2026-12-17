@@ -8,6 +8,9 @@ from bacpypes3.local.analog import AnalogInputObject
 from bacpypes3.local.analog import AnalogValueObjectCmd
 from bacpypes3.local.binary import BinaryInputObject, BinaryOutputObject
 from bacpypes3.basetypes import BinaryPV
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
+
 
 
 
@@ -28,19 +31,29 @@ POINTS = [
     ]
 
 
+DEBUT_NUIT = time(22, 30)
+FIN_NUIT = time(7, 0)
+
+def est_la_nuit(heure):
+    # heure : un objet time, par ex. time(23, 15)
+    return heure >= DEBUT_NUIT or heure < FIN_NUIT
+
 async def surveiller_absence(client, presence_bi, relay_bo, delai_av):
     vide_depuis = 0        # secondes passées dans une pièce vide
     deja_eteint = False    # a-t-on déjà envoyé le OFF pour cette absence ?
     while True:
         await asyncio.sleep(1)
-        if presence_bi.presentValue == BinaryPV.active:
-            vide_depuis = 0     # quelqu'un est là : on réarme
-            deja_eteint = False      # la prochaine absence pourra éteindre à nouveau
+        maintenant = datetime.now(ZoneInfo("Europe/Paris")).time()
+        if presence_bi.presentValue == BinaryPV.active or est_la_nuit(maintenant):
+            vide_depuis = 0
+            deja_eteint = False
             continue
         vide_depuis = vide_depuis + 1
         if vide_depuis >= delai_av.presentValue and not deja_eteint:
             relay_bo.presentValue = "inactive"
             deja_eteint = True
+            print("OFF décidé à", maintenant)
+
 
 async def ecouter_mesures(client, objets, presence_bi):
     await client.subscribe("bt/home/r1-chambre-03/+")
