@@ -2,17 +2,20 @@ import asyncio
 import aiomqtt
 import sys
 import os
+import json
 from bacpypes3.argparse import SimpleArgumentParser
 from bacpypes3.app import Application
 from bacpypes3.local.analog import AnalogInputObject
 from bacpypes3.local.analog import AnalogValueObjectCmd
 from bacpypes3.local.binary import BinaryInputObject, BinaryOutputObject
+from bacpypes3.local.multistate import MultiStateOutputObject
 from bacpypes3.basetypes import BinaryPV
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 
-
+TOPIC_RADIATEUR = "zigbee2mqtt/r1-chambre-03-radiateur/set"
+MODES_Z2M = {1: "comfort", 2: "eco", 3: "frost_protection", 4: "off"}
 
 POINTS = [
     # (point MQTT, numéro, unité, description, covIncrement)
@@ -53,6 +56,18 @@ async def surveiller_absence(client, presence_bi, relay_bo, delai_av):
             relay_bo.presentValue = "inactive"
             deja_eteint = True
             print("OFF décidé à", maintenant)
+
+
+async def appliquer_mode(client, mode_radiateur):
+    dernier = None
+    while True:
+        await asyncio.sleep(1)
+        valeur = mode_radiateur.presentValue
+        if valeur == dernier:
+            continue
+        message = json.dumps({"pilot_wire_mode": MODES_Z2M[valeur]})
+        await client.publish(TOPIC_RADIATEUR, message, qos=1)
+        dernier = valeur
 
 
 async def ecouter_mesures(client, objets, presence_bi):
@@ -132,6 +147,17 @@ async def main():
         relinquishDefault="inactive",   # que doit faire le relais quand plus personne ne commande ?
         description="commande du relais de la chambre 03 au premier étage",
     )
+
+    mode_radiateur = MultiStateOutputObject(
+        objectIdentifier="multi-state-output,1",
+        objectName="r1-chambre-03.mode-radiateur",
+        numberOfStates=4,
+        stateText=["confort", "eco", "hors-gel", "arret"],
+        presentValue=3,
+        relinquishDefault=3,
+        description="commande du mode du radiateur de la chambre 03 au premier étage",
+    )
+
     delai_av = AnalogValueObjectCmd(
         objectIdentifier="analog-value,2",
         objectName="r1-chambre-03.delai-inoccupation",
@@ -142,12 +168,12 @@ async def main():
         description="consigne délai de temps avant extinction quand la pièce devient vide dans la chambre 03 au premier étage",
     )
     
-    for objet in (consigne_temperature, presence_bi, relay_bo, delai_av):
+    for objet in (consigne_temperature, presence_bi, relay_bo, delai_av, mode_radiateur):
         app.add_object(objet) 
     
     try:
         async with aiomqtt.Client(os.environ.get("MQTT_HOST", "localhost")) as client:
-            await asyncio.gather(ecouter_mesures(client, objets, presence_bi), surveiller_absence(client, presence_bi, relay_bo, delai_av),
+            await asyncio.gather(ecouter_mesures(client, objets, presence_bi), surveiller_absence(client, presence_bi, relay_bo, delai_av), appliquer_mode(client, mode_radiateur),
             appliquer_ordre(client, relay_bo)),    
 
     finally:
