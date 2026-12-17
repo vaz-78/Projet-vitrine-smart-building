@@ -1,7 +1,7 @@
 from rdflib import Graph
 
 graphe = Graph()
-graphe.parse("chambre.ttl")
+graphe.parse("bureau.ttl")
 print(len(graphe), "triplets")
 
 #for sujet, predicat, objet in graphe:

@@ -1,0 +1,47 @@
+@prefix brick: <https://brickschema.org/schema/Brick#> .
+@prefix ref:   <https://brickschema.org/schema/Brick/ref#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sim:   <urn:bt:sim#> .
+
+sim:sim a brick:Building ;
+    brick:hasPart sim:r0 .
+
+sim:r0 a brick:Floor ;
+    rdfs:label "RDC" ;
+    brick:hasPart sim:r0-bureau-01 .
+
+sim:r0-bureau-01 a brick:Room ;
+    rdfs:label "r0-bureau-01" .
+
+# l'équipement qui porte les mesures : le simulateur
+sim:simulateur a brick:Sensor_Equipment ;
+    brick:hasLocation sim:r0-bureau-01 ;
+    brick:hasPoint sim:r0-bureau-01.temperature, sim:r0-bureau-01.co2, sim:r0-bureau-01.presence .
+
+sim:r0-bureau-01.temperature a brick:Air_Temperature_Sensor ;
+    ref:hasExternalReference sim:r0-bureau-01.temperature.timeseries .
+
+sim:r0-bureau-01.temperature.timeseries a ref:TimeseriesReference ;
+    ref:hasTimeseriesId "sim/r0-bureau-01/temperature" .
+
+sim:radiateur-01 a brick:Electric_Radiator ;
+    brick:hasLocation sim:r0-bureau-01 ;
+    brick:hasPoint sim:r0-bureau-01.chauffage .
+
+sim:r0-bureau-01.chauffage a brick:Heating_Command ;
+    ref:hasExternalReference sim:r0-bureau-01.chauffage.timeseries .
+
+sim:r0-bureau-01.chauffage.timeseries a ref:TimeseriesReference ;
+    ref:hasTimeseriesId "sim/r0-bureau-01/chauffage" .
+
+sim:r0-bureau-01.co2 a brick:CO2_Sensor ;
+    ref:hasExternalReference sim:r0-bureau-01.co2.timeseries .
+
+sim:r0-bureau-01.co2.timeseries a ref:TimeseriesReference ;
+    ref:hasTimeseriesId "sim/r0-bureau-01/co2" .
+
+sim:r0-bureau-01.presence a brick:Occupancy_Sensor ;
+    ref:hasExternalReference sim:r0-bureau-01.presence.timeseries .
+
+sim:r0-bureau-01.presence.timeseries a ref:TimeseriesReference ;
+    ref:hasTimeseriesId "sim/r0-bureau-01/presence" .
