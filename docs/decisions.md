@@ -348,3 +348,35 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - **Ne jamais mettre `DEBUT_NUIT = time(0, 0)`** : toute heure est supérieure ou égale à minuit, la première moitié du `or` est toujours vraie, et la nuit ne finit plus. Pour un coucher vers minuit, utiliser 23 h 30 ou 23 h 45.
 - Les horaires sont écrits en dur : les changer demande de redémarrer l'automate. Dans une vraie GTB, ce serait un objet BACnet `Schedule` réglable par l'exploitant (ou par l'agent de la phase 2). À faire quand l'agent devra modifier les horaires.
 - Les données de présence des premières nuits serviront à ajuster les bornes. Ce sont des données personnelles : rien de brut en vidéo ni sur GitHub.
+
+## 2026-12-17 : mode du radiateur (fil pilote) dans l'automate de la chambre
+
+**Contexte** : le radiateur de la chambre (Sauter Orosi, 1 500 W, raccordé en fixe) sera commandé par un module NodOn SIN-4-FP-21 en fil pilote, via Zigbee2MQTT sur le mini PC. Le fil pilote ne transporte pas une température, mais un **mode**. La température de confort se règle sur le radiateur lui-même. Les autres modes en dépendent : éco ≈ confort − 3,5 °C, hors-gel ≈ 7 °C fixe, arrêt. Le livrable de la phase 2 est un agent qui choisit ce mode **en passant par la GTB**, jamais en publiant directement vers le module.
+
+**Décision** : un objet BACnet commandable porte le mode, et une seule fonction le recopie vers Zigbee2MQTT. Préparé et testé en virtuel avant l'arrivée du matériel.
+- `multi-state-output,1` `r1-chambre-03.mode-radiateur` : 4 états (`numberOfStates=4`, `stateText` = confort, eco, hors-gel, arret), 16 priorités, `presentValue` et `relinquishDefault` = **3 (hors-gel)**.
+- `appliquer_mode(client, mode_radiateur)` : lit chaque seconde la valeur gagnante (`presentValue`) et, **seulement quand elle change**, publie `{"pilot_wire_mode": "<mode>"}` (texte JSON produit par `json.dumps`) sur `zigbee2mqtt/r1-chambre-03-radiateur/set`, en QoS 1. La correspondance numéro → mot passe par le dict `MODES_Z2M` : 1 `comfort`, 2 `eco`, 3 `frost_protection`, 4 `off`.
+- Le nom `r1-chambre-03-radiateur` sera donné au NodOn lors de l'appairage dans Zigbee2MQTT.
+- La fonction tourne avec les trois autres dans le `asyncio.gather` de `main()`.
+
+**Pourquoi** :
+- **Un seul maître**, comme pour le relais (ADR du 10 décembre) : l'agent, l'automate, l'occupant et le technicien écrivent dans le tableau de priorités, BACnet tranche, et une seule fonction parle au module.
+- **Sortie multi-états** : c'est le type BACnet prévu pour un ordre à plusieurs valeurs nommées. Un `analog-value` laisserait écrire 2,7 ; un `binary-output` n'a que deux états.
+- **Hors-gel par défaut** (choix de Valentin) : si plus personne ne commande (agent arrêté, forçage relâché, redémarrage), on protège le logement sans chauffer pour rien. Le prix : la chambre descend lentement vers 7 °C jusqu'à ce que quelqu'un s'en rende compte.
+- **Publier au changement** : pas de flot de messages Zigbee toutes les secondes, et un ordre donné ailleurs n'est pas écrasé en boucle.
+
+**Testé** le 17 décembre (portable, `appareil.py` en `127.0.0.1/8`, `mosquitto_sub` sur `zigbee2mqtt/#`) :
+- au démarrage : `{"pilot_wire_mode": "frost_protection"}` ;
+- forçage « éco » en priorité 8 avec la console bacpypes3 (`write 127.0.0.1 multi-state-output,1 present-value 2 8`) : `{"pilot_wire_mode": "eco"}` ;
+- relâchement (`... present-value null 8`) : retour à `frost_protection`.
+
+**Écarté** :
+- **Publier directement vers Zigbee2MQTT depuis l'agent ou Node-RED** : plusieurs maîtres sur le même actionneur, invisible pour la GTB.
+- **Une consigne en °C** : le fil pilote ne la transporte pas. La régulation reste celle du thermostat du radiateur.
+- **Les modes confort −1 et confort −2** : gérés par le NodOn, mais pas utiles pour l'instant. On pourra passer à 6 états plus tard.
+
+**Conséquences** :
+- **Ordre ≠ état** : l'objet affiche le mode demandé, pas celui que le module applique. Zigbee2MQTT publie l'état réel sur `zigbee2mqtt/r1-chambre-03-radiateur` : à relire en retour une fois le module installé.
+- **Rien ne choisit encore le mode tout seul** : pour l'instant, la commande est manuelle (BACnet). Le choix automatique (absence, nuit, météo) revient à l'automate ou à l'agent.
+- Au démarrage, l'automate envoie une fois `frost_protection`. Un redémarrage remet donc le radiateur en hors-gel tant que personne ne réécrit le mode.
+- Le montage (appairage, nom, disjoncteur consigné, VAT) reste à faire. Le doute sur le programmateur central du tableau (« Program... ») doit être levé avant, sinon deux ordres fil pilote se battraient.
