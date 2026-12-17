@@ -1,6 +1,6 @@
 import asyncio
 import os
-
+import sys
 import aiomqtt
 from bacpypes3.app import Application
 from bacpypes3.argparse import SimpleArgumentParser
@@ -100,5 +100,7 @@ async def main():
         app.close()
 
 
-asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
 asyncio.run(main())
