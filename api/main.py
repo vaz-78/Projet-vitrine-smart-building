@@ -1,6 +1,6 @@
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
-from rdflib import Graph, Namespace
+from rdflib import Graph, Literal
 import os
 import asyncpg 
 from contextlib import asynccontextmanager
@@ -15,24 +15,19 @@ SEUILS_PERIME = {
     "pzem016": 20,
 }
 
-HOME = Namespace("urn:bt:home#")
 
 graphe = Graph()
 graphe.parse(Path(__file__).parent.parent / "model" / "chambre.ttl")
+graphe.parse(Path(__file__).parent.parent / "model" / "bureau.ttl")
+
 
 REQUETE_PIECE = """
 PREFIX brick: <https://brickschema.org/schema/Brick#>
-SELECT ?etage WHERE {
-    ?etage brick:hasPart ?piece .
-    ?piece a brick:Room .
-}
-"""
-
-REQUETE_PIECES = """
-PREFIX brick: <https://brickschema.org/schema/Brick#>
+PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?piece ?etage WHERE {
+    ?piece a brick:Room ;
+           rdfs:label ?space_id  .
     ?etage brick:hasPart ?piece .
-    ?piece a brick:Room .
 }
 """
 
@@ -98,12 +93,13 @@ async def lister_pieces():
 
 @app.get("/spaces/{space_id}")
 async def lire_piece(space_id: str):
-    piece = HOME[space_id]
-    lignes = list(graphe.query(REQUETE_PIECE, initBindings={"piece": piece}))
+    lignes = list(graphe.query(REQUETE_PIECE, initBindings={"space_id": Literal(space_id)}))
     if not lignes:
         raise HTTPException(status_code=404, detail="Pièce inconnue")
-
+    piece = lignes[0].piece
     etage = str(lignes[0].etage).split("#")[-1]
+
+
     points = []
     async with app.state.pool.acquire() as conn:
         for ligne in graphe.query(REQUETE_POINTS, initBindings={"piece": piece}):
