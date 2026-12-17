@@ -318,3 +318,33 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - Au démarrage, `appliquer_ordre` publie une fois la valeur du BO (`OFF`), puisqu'aucun ordre n'a encore été envoyé.
 - Une variable `MQTT_HOST` oubliée ne provoque **aucune erreur** : le programme se connecte au broker local et publie dans le vide (vu le 10 décembre). Le broker utilisé doit être affiché au démarrage.
 - Le radar perd une personne allongée et immobile. À venir : un mode nuit (de 22 h 30 à 7 h, la chambre est considérée comme occupée et la règle ne coupe pas).
+
+## 2026-12-17 : mode nuit dans l'automate de la chambre
+
+**Contexte** : le radar LD2410C perd une personne allongée et immobile. La nuit, la règle d'inoccupation (ADR du 10 décembre) croit donc la chambre vide pendant le sommeil, et elle coupe le relais au bout du délai.
+
+**Décision** : de 22 h 30 à 7 h (heure de Paris), l'automate considère la chambre comme occupée.
+- Deux constantes `DEBUT_NUIT = time(22, 30)` et `FIN_NUIT = time(7, 0)`, et une fonction `est_la_nuit(heure)` qui renvoie `heure >= DEBUT_NUIT or heure < FIN_NUIT`.
+- Dans `surveiller_absence`, la condition qui remet le compteur d'absence à zéro devient « quelqu'un est là **ou** c'est la nuit ». Le reste de la règle ne change pas.
+- L'heure se lit avec `datetime.now(ZoneInfo("Europe/Paris"))`, et `tzdata` est ajouté à `bacnet/requirements.txt` : Windows et l'image `python:3.14-slim` n'ont pas toujours la base des fuseaux horaires.
+- Un `print("OFF décidé à", ...)` trace chaque coupure décidée par la règle.
+
+**Pourquoi** :
+- **`or` et pas `and`** : la plage traverse minuit. Aucune heure n'est à la fois après 22 h 30 et avant 7 h sur le même cadran : avec `and`, la fonction renverrait toujours `False`.
+- **Bornes** : 22 h 30 pile, c'est la nuit (`>=`) ; 7 h pile, c'est le jour (`<`).
+- **Réutiliser la remise à zéro existante** : la nuit se comporte exactement comme une présence. On élargit une condition au lieu d'écrire une seconde règle, et le drapeau `deja_eteint` est réarmé de la même façon.
+- **Commencer tôt coûte peu** : tant que l'occupant est éveillé, il bouge et le radar le voit. Le mode nuit ne change le résultat que si la chambre est quittée après 22 h 30 sans retour : le relais reste alors allumé jusqu'au matin.
+
+**Testé** le 17 décembre avec `mosquitto_pub` (Node-RED arrêté, BACnet en `127.0.0.1/8`, délai de 60 s) :
+- A, jour : `OFF` décidé 60 s après la dernière présence ;
+- B, nuit permanente (`DEBUT_NUIT = time(0, 0)`) : aucun `OFF` après plusieurs minutes ;
+- C, fin de nuit déplacée à l'heure du test (`DEBUT_NUIT = time(23, 0)`) : `OFF` décidé 60 s après `FIN_NUIT`. Une pièce vide depuis 2 h du matin est donc coupée à 7 h 01.
+
+**Écarté** :
+- **Allumer le relais la nuit** : le mode nuit empêche la coupure, il ne commande rien. L'automate reste en détection d'absence.
+- **Régler le radar pour voir le dormeur** : déjà tenté le 10 décembre (portes, seuils statiques), c'est une limite du capteur à cette distance.
+
+**Conséquences** :
+- **Ne jamais mettre `DEBUT_NUIT = time(0, 0)`** : toute heure est supérieure ou égale à minuit, la première moitié du `or` est toujours vraie, et la nuit ne finit plus. Pour un coucher vers minuit, utiliser 23 h 30 ou 23 h 45.
+- Les horaires sont écrits en dur : les changer demande de redémarrer l'automate. Dans une vraie GTB, ce serait un objet BACnet `Schedule` réglable par l'exploitant (ou par l'agent de la phase 2). À faire quand l'agent devra modifier les horaires.
+- Les données de présence des premières nuits serviront à ajuster les bornes. Ce sont des données personnelles : rien de brut en vidéo ni sur GitHub.
