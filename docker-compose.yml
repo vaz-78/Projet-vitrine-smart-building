@@ -102,6 +102,15 @@ services:
       - ./model/bureau.ttl:/model/bureau.ttl
     depends_on:
       - timescaledb
+      
+
+  automate-bureau:
+    build: ./bacnet
+    restart: unless-stopped
+    environment:
+      MQTT_HOST: mosquitto
+    depends_on:
+      - mosquitto
 
 volumes:
   timescaledb:

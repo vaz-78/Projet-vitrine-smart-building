@@ -11,11 +11,11 @@ ETATS = {"OFF": 0, "ON": 1}
 BORNES = {"wifi_signal" : [-100, 0], "temperature" : [5, 35], "humidity" : [20, 80], "pressure" : [800, 1200], 
           "co2" : [350, 5000], "temperature-xymd02" : [0, 50], "humidity-xymd02" : [20, 80], 
           "voltage" : [80, 256], "current" : [0, 100], "power" : [0, 26000], "energy" : [0, float("inf")],
-          "frequency" : [45, 65], "power-factor" : [0, 1], "presence" : [0, 1], "chauffage" : [0, 1], "relay" : [0, 1]}
+          "frequency" : [45, 65], "power-factor" : [0, 1], "presence" : [0, 1], "chauffage" : [0, 1], "relay" : [0, 1], "consigne" : [5, 30],}
 UNITES = {"wifi_signal" : "dBm", "temperature" : "°C", "humidity" : "%",
            "pressure" : "hPa", "co2" : "ppm", "temperature-xymd02" : "°C", 
            "humidity-xymd02" : "%", "voltage" : "V", "current" : "A", "power" : "W",
-           "energy" : "Wh", "frequency" : "Hz", "power-factor" : "", "presence" : "", "chauffage" : "", "relay" : ""}
+           "energy" : "Wh", "frequency" : "Hz", "power-factor" : "", "presence" : "", "chauffage" : "", "relay" : "", "consigne" : "°C"}
 
 def valider(capteur, texte):
     if capteur not in BORNES:

@@ -42,6 +42,7 @@ async def reguler(client, temperature_ai, presence_bi, consigne_av, chauffage_bo
         consigne = consigne_av.presentValue
         if presence_bi.presentValue != BinaryPV.active:
             consigne = consigne - REDUIT
+        await client.publish(TOPIC + "consigne", str(consigne))
         allume = chauffage_bo.presentValue == BinaryPV.active
         if decider(temperature_ai.presentValue, consigne, allume):
             chauffage_bo.presentValue = "active"

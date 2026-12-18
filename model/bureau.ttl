@@ -26,7 +26,14 @@ sim:r0-bureau-01.temperature.timeseries a ref:TimeseriesReference ;
 
 sim:radiateur-01 a brick:Electric_Radiator ;
     brick:hasLocation sim:r0-bureau-01 ;
-    brick:hasPoint sim:r0-bureau-01.chauffage .
+    brick:hasPoint sim:r0-bureau-01.chauffage ;
+    brick:hasPoint sim:r0-bureau-01.consigne .
+
+sim:r0-bureau-01.consigne a brick:Zone_Air_Temperature_Setpoint ;
+    ref:hasExternalReference sim:r0-bureau-01.consigne.timeseries .
+
+sim:r0-bureau-01.consigne.timeseries a ref:TimeseriesReference ;
+    ref:hasTimeseriesId "sim/r0-bureau-01/consigne" .
 
 sim:r0-bureau-01.chauffage a brick:Heating_Command ;
     ref:hasExternalReference sim:r0-bureau-01.chauffage.timeseries .
