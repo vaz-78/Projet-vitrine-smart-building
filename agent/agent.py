@@ -2,6 +2,7 @@ import os
 import requests
 import anthropic
 import json
+from datetime import datetime, timezone
 
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 
@@ -9,6 +10,7 @@ ECART_MAX = 1.0
 
 MODELE = "claude-opus-5-5"
 client = anthropic.Anthropic()
+JOURNAL = "journal.jsonl"
 
 def lire_etat(space_id):
     """Renvoie l'état d'une pièce : le JSON de GET /spaces/{space_id}."""
@@ -126,7 +128,53 @@ OUTIL_REGLES = {
 }
 
 
+def journaliser(entree):
+    """Ajoute une entrée (dict) à la fin du journal, une ligne JSON par entrée, avec l'heure."""
+    entree["ts"] = datetime.now(timezone.utc).isoformat()
+    with open(JOURNAL, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entree, ensure_ascii=False) + "\n")
 
+
+def proposer_consigne(space_id, valeur, raison):
+    """Montre la proposition à l'humain, note sa décision dans le journal, renvoie la décision au modèle."""
+    print(f"\nPROPOSITION pour {space_id} : consigne à {valeur} °C. Raison : {raison}")
+    reponse = input("Accepter ? (o/n) : ")
+    if reponse == "o":
+        decision = "acceptee"
+    else:
+        decision = "refusee"
+    journaliser({"type": "proposition", "space_id": space_id, "valeur": valeur,
+                 "raison": raison, "decision": decision})
+    return {"decision": decision, "appliquee": False,
+            "note": "Version 1 : aucune écriture vers l'automate, la décision est seulement journalisée."}
+
+OUTIL_PROPOSER = {
+    "name": "proposer_consigne",
+            "description": (
+        "Propose à l'exploitant une nouvelle consigne de température pour une pièce, avec la raison. "
+        "L'exploitant accepte ou refuse ; la décision est journalisée. Tu ne peux jamais changer "
+        "la consigne toi-même : c'est le seul moyen d'agir. Ne propose que si une règle ou une "
+        "mesure le justifie, et cite-la dans la raison."
+        ),       
+        "input_schema": {
+        "type": "object",
+        "properties": {
+            "space_id": {
+                "type": "string",
+                "description": "Identifiant de la pièce, au format étage-type-numéro, par exemple r0-bureau-01 (bureau du rez-de-chaussée) ou r1-chambre-03."
+            },
+            "valeur" : {
+                "type" : "number",
+                "description" : "Nouvelle consigne proposée, en °C, entre 17 et 22."
+            },
+            "raison" : {
+                "type" : "string",
+                "description" : "Pourquoi : la règle déclenchée ou la mesure qui justifie la proposition, avec ses chiffres."
+            },
+        },
+        "required": ["space_id", "valeur", "raison"],
+    }
+}
 
 def executer_outil(nom, parametres):
     """Exécute l'outil demandé par le modèle, renvoie le résultat en texte JSON."""
@@ -136,9 +184,13 @@ def executer_outil(nom, parametres):
         resultat = lire_historique(parametres["space_id"], parametres["point"], parametres["heures"])
     elif nom == "verifier_regles":
         resultat = verifier_regles(parametres["space_id"])
+    elif nom == "proposer_consigne":
+        resultat = proposer_consigne(parametres["space_id"], parametres["valeur"], parametres["raison"])
     else:
         resultat = {"erreur": f"outil inconnu : {nom}"}
     return json.dumps(resultat, ensure_ascii=False)
+
+
 
 
 def demander(question):
@@ -148,7 +200,7 @@ def demander(question):
         reponse = client.messages.create(
             model=MODELE,
             max_tokens=16000,
-            tools=[OUTIL_LIRE_ETAT, OUTIL_HISTORIQUE, OUTIL_REGLES],
+            tools=[OUTIL_LIRE_ETAT, OUTIL_HISTORIQUE, OUTIL_REGLES, OUTIL_PROPOSER],
             messages=messages,
         )
         print("stop_reason :", reponse.stop_reason)
@@ -177,4 +229,6 @@ if __name__ == "__main__":
         #print(demander("Depuis quand le bureau r0-bureau-01 est-il à sa consigne ? Réponds en 3 phrases."))
         etat = lire_etat("r0-bureau-01")
         #print(verifier_regles("r0-bureau-01"))
-        print(demander("Le bureau r0-bureau-01 est-il dans un état normal ? Réponds en 3 phrases."))
+        #print(demander("Le bureau r0-bureau-01 est-il dans un état normal ? Réponds en 3 phrases."))
+        #print(demander("Je suis dans le bureau r0-bureau-01 et j'ai froid. Que proposes-tu ?"))
+        print(demander("J'arrive dans le bureau r0-bureau-01 dans 15 minutes. Peux-tu faire en sorte qu'il soit chaud à mon arrivée ?"))
