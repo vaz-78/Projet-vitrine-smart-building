@@ -57,6 +57,13 @@ SELECT ?piece ?etage WHERE {
 }
 """
 
+SQL_HISTORIQUE = (
+    "SELECT time_bucket('15 minutes', ts) AS debut, "
+    "avg(value) AS moyenne, min(value) AS mini, max(value) AS maxi "
+    "FROM measurements "
+    "WHERE space = $1 AND point = $2 AND ts > now() - make_interval(hours => $3) "
+    "GROUP BY debut ORDER BY debut"
+)
 
 
 @asynccontextmanager
@@ -120,3 +127,20 @@ async def lire_piece(space_id: str):
                 "perimee": age_s > seuil,
             })
     return {"id": space_id, "etage": etage, "points": points}
+
+
+@app.get("/spaces/{space_id}/points/{point}/historique")
+async def lire_historique(space_id: str, point: str, heures: int = 6):
+    async with app.state.pool.acquire() as conn:
+        lignes = await conn.fetch(SQL_HISTORIQUE, space_id, point, heures)
+    if not lignes:
+        raise HTTPException(status_code=404, detail="Historique inaccessible")
+    mesures = []
+    for ligne in lignes:
+        mesures.append({
+            "debut": ligne["debut"],
+            "moyenne": ligne["moyenne"],
+            "mini": ligne["mini"],
+            "maxi": ligne["maxi"],
+        })
+    return {"space_id": space_id, "point": point, "heures": heures, "mesures": mesures}
