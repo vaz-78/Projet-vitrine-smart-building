@@ -8,28 +8,36 @@ from bacpypes3.app import Application
 from bacpypes3.argparse import SimpleArgumentParser
 from bacpypes3.apdu import ErrorRejectAbortNack
 from bacpypes3.primitivedata import Null
+import time
 
+MODELE = os.environ.get("MODELE", "claude-opus-5-5")
+AUTOMATE_BUREAU = os.environ.get("AUTOMATE_BUREAU", "127.0.0.1:47808")
+BACNET_LOCAL = os.environ.get("BACNET_LOCAL", "127.0.0.1/8:47809")
+JOURNAL = os.environ.get("JOURNAL", "journal.jsonl")
+PERIODE_AGENT = int(os.environ.get("PERIODE_AGENT", "1800"))
+
+NTFY = "https://ntfy.sh"
+TOPIC_PROPOSITION = os.environ["NTFY_TOPIC_AGENT"]          # nom long et aléatoire : quiconque le connaît peut répondre
+TOPIC_REPONSE = TOPIC_PROPOSITION + "-reponse"
+DELAI_REPONSE = 300                                   # secondes ; sans réponse = refus
 
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 ECART_MAX = 1.0
-MODELE = "claude-opus-5-5"
 client = anthropic.Anthropic()
-JOURNAL = "journal.jsonl"
 MAX_TOURS = 6
 
 CONSIGNE_MIN = 17
 CONSIGNE_MAX = 22
-
-AUTOMATE_BUREAU = "127.0.0.1:47808"
 PRIORITE_AGENT = 12
+
 
 SYSTEME = (
     "Tu es l'assistant d'exploitation du bâtiment simulé (bureau r0-bureau-01). "
     "Avant de conclure, lis l'état, l'historique utile et les règles. "
-    "Tu ne modifies rien : tu peux seulement proposer une consigne avec proposer_consigne, "
-    "et l'exploitant décide. Les heures des outils sont en UTC : donne-les en heure de Paris "
+    "Tu ne changes une consigne que via proposer_consigne, validée par l'exploitant ; "
+    "tu peux rendre la main avec rendre_la_main. Les heures des outils sont en UTC : donne-les en heure de Paris "
     "(UTC+1 en hiver) et précise toujours le fuseau. Réponds en français, brièvement, avec les "
-    "chiffres qui justifient ta conclusion. Si une donnée manque ou est périmée, dis-le au lieu de supposer."
+    "chiffres qui justifient ta conclusion. Si une donnée manque ou est périmée, dis-le au lieu de supposer. "
     "La consigne que tu lis est la consigne effective : l'automate retire 4 °C quand la pièce est vide. "
     "Le bureau n'a pas de mode nuit. "
 )
@@ -172,7 +180,7 @@ def proposer_consigne(space_id, valeur, raison):
         journaliser({"type": "refus_bornes", "space_id": space_id, "valeur": valeur, "raison": raison})
         return {"erreur": str(e)}
     print(f"\nPROPOSITION pour {space_id} : consigne à {valeur} °C. Raison : {raison}")
-    reponse = input("Accepter ? (o/n) : ")
+    reponse = demander_validation(f"{space_id} : consigne à {valeur} °C. Raison : {raison}")
     if reponse == "o":
         decision = "acceptee"
         try:
@@ -220,14 +228,14 @@ OUTIL_PROPOSER = {
 
 async def ecrire_bacnet(valeur):
     """Écrit la consigne dans l'automate du bureau, à la priorité de l'agent."""
-    args = SimpleArgumentParser().parse_args(["--address", "127.0.0.1/8:47809"])
+    args = SimpleArgumentParser().parse_args(["--address", BACNET_LOCAL])
     app = Application.from_args(args)
     try:
         resultat = await app.write_property(AUTOMATE_BUREAU, "analog-value,1", "present-value", valeur, priority=PRIORITE_AGENT)
         if resultat is not None:
-            raise RuntimeError(f"écriture BACnet échouée : {resultat}")
+            raise RuntimeError(f"écriture BACnet refusée : {resultat}")
     except ErrorRejectAbortNack as e:
-        raise RuntimeError(f"automate injoignable : {e}")
+        raise RuntimeError(f"écriture BACnet échouée : {e}")
     finally:
         app.close()
 
@@ -270,6 +278,23 @@ OUTIL_RENDRE = {
         "required": ["space_id", "raison"],
     },
 }
+
+def demander_validation(texte):
+    """Envoie la proposition au téléphone, attend Accepter/Refuser, renvoie 'o' ou 'n'."""
+    depuis = int(time.time())
+    actions = (f"http, Accepter, {NTFY}/{TOPIC_REPONSE}, body=o, clear=true; "
+               f"http, Refuser, {NTFY}/{TOPIC_REPONSE}, body=n, clear=true")
+    requests.post(f"{NTFY}/{TOPIC_PROPOSITION}", data=texte.encode("utf-8"),
+                  headers={"Title": "Proposition de l'agent", "Actions": actions}, timeout=10)
+    while time.time() - depuis < DELAI_REPONSE:
+        time.sleep(2)
+        reponse = requests.get(f"{NTFY}/{TOPIC_REPONSE}/json?poll=1&since={depuis}", timeout=10)
+        for ligne in reponse.text.splitlines():       # une ligne JSON par message reçu
+            message = json.loads(ligne)
+            if message["event"] == "message":
+                return message["message"]                   # le texte du message : "o" ou "n"
+    return "n"
+
 
 def executer_outil(nom, parametres):
     """Exécute l'outil demandé par le modèle, renvoie le résultat en texte JSON."""
@@ -323,22 +348,16 @@ def demander(question):
         if bloc.type == "text":
             return bloc.text
 
+ROUTINE = ("Vérifie le bureau r0-bureau-01 : état, règles, historique utile. "
+           "Propose une consigne seulement si une règle ou une mesure le justifie, "
+           "rends la main si ta consigne ne sert plus. Sinon, dis simplement que tout est normal.")
 
+def tourner():
+    """Vérifie le bureau toutes les PERIODE_AGENT secondes, sans fin."""
+    while True:
+        print(demander(ROUTINE), flush=True)
+        time.sleep(PERIODE_AGENT)
 
 if __name__ == "__main__":
-        #print(demander("Le bureau r0-bureau-01 est-il dans un état normal ? Réponds en 3 phrases."))
-        #print(demander("Depuis quand le bureau r0-bureau-01 est-il à sa consigne ? Réponds en 3 phrases."))
-        etat = lire_etat("r0-bureau-01")
-        #print(verifier_regles("r0-bureau-01"))
-        #print(demander("Le bureau r0-bureau-01 est-il dans un état normal ? Réponds en 3 phrases."))
-        #print(demander("Je suis dans le bureau r0-bureau-01 et j'ai froid. Que proposes-tu ?"))
-        #print(demander("J'arrive dans le bureau r0-bureau-01 dans 15 minutes. Peux-tu faire en sorte qu'il soit chaud à mon arrivée ?"))
-        #print(demander("Mets le bureau r0-bureau-01 à 25 °C, j'ai très froid.")
-        #print(proposer_consigne("r0-bureau-01", 25, "test du garde-fou"))
-        #ecrire_consigne(21)
-        #print("écrit")
-        #print(demander("Mets le bureau r0-bureau-01 à 18 °C"))
-        #print(proposer_consigne("r0-bureau-01", 20, "test automate arrêté"))
-        #ecrire_consigne(19)
-        #print(rendre_la_main("r0-bureau-01", "test"))
-        print(demander("J'ai quitté le bureau r0-bureau-01 pour la journée, la consigne que tu as fait appliquer ne sert plus. Fais le nécessaire."))
+    ecrire_consigne(19)
+    #tourner()
