@@ -84,7 +84,7 @@ services:
       MODELE: claude-haiku-5-5
       JOURNAL: /data/journal.jsonl
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      NTFY_TOPIC: ${NTFY_TOPIC}
+      NTFY_TOPIC_AGENT: ${NTFY_TOPIC}
     volumes:
       - agent-journal:/data
     depends_on:
