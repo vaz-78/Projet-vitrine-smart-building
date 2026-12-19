@@ -74,7 +74,25 @@ services:
     depends_on:
       - mosquitto
 
+  agent:
+    build: ./agent
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:8000
+      AUTOMATE_BUREAU: automate-bureau:47808
+      BACNET_LOCAL: host
+      MODELE: claude-haiku-5-5
+      JOURNAL: /data/journal.jsonl
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      NTFY_TOPIC: ${NTFY_TOPIC}
+    volumes:
+      - agent-journal:/data
+    depends_on:
+      - automate-bureau
+      - api
+
 volumes:
   timescaledb:
   grafana-storage:
+  agent-journal:
 

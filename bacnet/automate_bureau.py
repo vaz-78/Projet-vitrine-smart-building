@@ -4,15 +4,16 @@ import sys
 import aiomqtt
 from bacpypes3.app import Application
 from bacpypes3.argparse import SimpleArgumentParser
-from bacpypes3.basetypes import BinaryPV
 from bacpypes3.local.analog import AnalogInputObject, AnalogValueObjectCmd
 from bacpypes3.local.binary import BinaryInputObject, BinaryOutputObject
+from bacpypes3.basetypes import BinaryPV, PriorityValue
 
 PIECE = "r0-bureau-01"
 TOPIC = f"bt/sim/{PIECE}/"
 BANDE = 0.5      # °C de part et d'autre de la consigne
 REDUIT = 4       # °C retirés à la consigne quand le bureau est vide
 PERIODE = 5      # secondes entre deux décisions
+DELAI_DEROGATION = 1800   # secondes d'absence avant de rendre la main (60 pour tester)
 
 
 def decider(temperature, consigne, allume):
@@ -55,6 +56,19 @@ async def reguler(client, temperature_ai, presence_bi, consigne_av, chauffage_bo
         await client.publish(TOPIC + "chauffage/set", ordre)
         await asyncio.sleep(PERIODE)
 
+async def surveiller_derogation(presence_bi, consigne_av):
+    vide_depuis = 0
+    while True:
+        await asyncio.sleep(1)
+        case = consigne_av.priorityArray[11]
+        if case.null is not None or presence_bi.presentValue == BinaryPV.active:
+            vide_depuis = 0
+            continue
+        vide_depuis = vide_depuis + 1
+        if vide_depuis >= DELAI_DEROGATION:
+            consigne_av.priorityArray[11] = PriorityValue(null=())
+            print("dérogation de l'agent levée après", vide_depuis, "s d'absence", flush=True)
+
 
 async def main():
     args = SimpleArgumentParser().parse_args()
@@ -96,7 +110,8 @@ async def main():
 
     try:
         async with aiomqtt.Client(os.environ.get("MQTT_HOST", "localhost")) as client:
-            await asyncio.gather(ecouter_mesures(client, temperature_ai, presence_bi), reguler(client, temperature_ai, presence_bi, consigne_av, chauffage_bo))
+            await asyncio.gather(ecouter_mesures(client, temperature_ai, presence_bi), reguler(client, temperature_ai, presence_bi, consigne_av, chauffage_bo),
+            surveiller_derogation(presence_bi, consigne_av))
     finally:
         app.close()
 

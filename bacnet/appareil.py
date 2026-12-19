@@ -175,7 +175,6 @@ async def main():
         async with aiomqtt.Client(os.environ.get("MQTT_HOST", "localhost")) as client:
             await asyncio.gather(ecouter_mesures(client, objets, presence_bi), surveiller_absence(client, presence_bi, relay_bo, delai_av), appliquer_mode(client, mode_radiateur),
             appliquer_ordre(client, relay_bo)),    
-
     finally:
         app.close()
 
