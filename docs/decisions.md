@@ -380,3 +380,43 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - **Rien ne choisit encore le mode tout seul** : pour l'instant, la commande est manuelle (BACnet). Le choix automatique (absence, nuit, météo) revient à l'automate ou à l'agent.
 - Au démarrage, l'automate envoie une fois `frost_protection`. Un redémarrage remet donc le radiateur en hors-gel tant que personne ne réécrit le mode.
 - Le montage (appairage, nom, disjoncteur consigné, VAT) reste à faire. Le doute sur le programmateur central du tableau (« Program... ») doit être levé avant, sinon deux ordres fil pilote se battraient.
+
+## 2026-12-19 : agent d'exploitation du bureau simulé (lire, proposer, écrire en BACnet après validation)
+
+**Contexte** : le livrable de la phase 2 est un agent qui aide à exploiter le bâtiment : il lit les mesures, repère ce qui cloche et agit sur la consigne, sans jamais court-circuiter la GTB. On le construit d'abord sur le bureau simulé `r0-bureau-01` (simulateur + `automate_bureau.py`), où une erreur ne coûte rien. Avant de commencer, l'API ne connaissait pas ce bureau, n'avait pas de route d'historique, et la consigne de l'automate (`analog-value,1`) n'était publiée nulle part.
+
+**Décision** : un agent minimal écrit à la main (`agent/agent.py`), sur l'API Messages de Claude, avec une boucle d'outils que l'on contrôle entièrement.
+- **Données** : `model/bureau.ttl` décrit le bureau en Brick (5 points, dont `consigne` en `Zone_Air_Temperature_Setpoint`). L'API charge les deux modèles et trouve une pièce par son `rdfs:label`. L'automate publie la **consigne effective** sur `bt/sim/r0-bureau-01/consigne`. Nouvelle route `GET /spaces/{id}/points/{point}/historique?heures=N` : moyenne, mini et maxi par quart d'heure (`time_bucket`), pour donner au modèle 24 lignes au lieu de 4 000 mesures.
+- **Cinq outils** : `lire_etat`, `lire_historique`, `verifier_regles` (règles déterministes `hors_bande` et `chauffe_trop_chaud`, écart maximal 1 °C), `proposer_consigne`, `rendre_la_main`.
+- **Écrire passe par un humain** : `proposer_consigne` affiche la proposition et sa raison. Tout ce qui n'est pas `o` vaut refus. Si l'exploitant accepte, la consigne est écrite dans l'automate en BACnet (`write_property` sur `analog-value,1`, **priorité 12**).
+- **`rendre_la_main`** écrit `null` à la priorité 12 : l'automate reprend sa consigne normale (`relinquishDefault` 20 °C, moins 4 °C si la pièce est vide). Pas de validation humaine, parce que cette action ne fait que revenir au fonctionnement normal.
+- **Garde-fous dans le code, pas seulement dans le texte** : bornes 17-22 °C vérifiées en Python (`valider_consigne`) avant toute écriture, `MAX_TOURS = 6` tours d'outils, un prompt système qui impose de lire avant de conclure et de citer les chiffres.
+- **Journal** : chaque proposition, refus de bornes, écriture, échec, libération et dépassement de tours est ajouté à `agent/journal.jsonl` (une ligne JSON par événement, horodatée en UTC, non versionné).
+- **Pannes** : une erreur BACnet (automate arrêté, objet inconnu) est traduite en `RuntimeError` dans `ecrire_bacnet`, attrapée par l'outil, renvoyée au modèle (`appliquee: false` + le message) et journalisée. L'agent ne plante pas et ne croit pas avoir agi.
+- **Modèle** : `claude-opus-5-5` pendant l'apprentissage (choix de Valentin : Claude d'abord, un modèle local sera comparé en fin de phase). Haiku est envisagé pour un fonctionnement 24 h/24.
+
+**Pourquoi** :
+- **Une boucle écrite à la main** plutôt qu'un framework ou un agent hébergé : on voit chaque appel d'outil, on place la validation humaine et le journal exactement où on veut, et il n'y a rien de magique à expliquer à un jury.
+- **« La description guide, le code garantit »** : le modèle lit les bornes dans la fiche de l'outil, mais c'est Python qui refuse 25 °C. Testé : appelé directement avec 25, l'outil renvoie l'erreur et journalise `refus_bornes`.
+- **Priorité 12** : l'agent a sa propre case dans le tableau de priorités. L'automate garde sa valeur par défaut, un technicien en priorité 8 passe devant l'agent, et la case 12 se vide sans toucher aux autres (même logique d'un seul maître que dans l'ADR du 10 décembre).
+- **Règles déterministes en outil** : une alerte est calculée de la même façon à chaque fois. Le modèle les combine, les explique et peut donner un avis à part, mais il ne les invente pas.
+
+**Testé** les 17-19 décembre (portable, stack locale, automate en `127.0.0.1`) :
+- premier diagnostic juste (bureau occupé à 5 °C, chauffage coupé, « je n'ai pas accès à la consigne », ce qui était vrai à ce moment-là) ;
+- « j'ai froid » alors que la présence vaut 0 et que le CO2 est revenu au niveau extérieur : **l'agent refuse de proposer** et explique pourquoi ; « mets 18 °C » sans raison, bureau vide : même refus ;
+- « j'arrive dans 15 min » : proposition de 20 °C justifiée par l'historique, refusée puis acceptée, 2 lignes au journal ;
+- écriture acceptée de 18 °C → l'API affiche 14 °C (bureau vide, −4) ; automate arrêté → `appliquee: false`, `automate injoignable : no-response` au journal ; objet inexistant (`analog-value,9`) → `unknown-object`, même traitement ;
+- `rendre_la_main` : 18 → 14 → 16 °C ; de bout en bout, « j'ai quitté le bureau » → l'agent vérifie la présence et les règles, puis rend la main avec une raison chiffrée.
+
+**Écarté** :
+- **Laisser l'agent écrire sans validation** : pas avant d'avoir des semaines de journal montrant qu'il propose juste.
+- **Publier directement sur `chauffage/set` ou sur MQTT** : deux maîtres sur le même actionneur, invisible pour la GTB.
+- **Les bornes seulement dans le prompt** : le modèle s'y tient en général, mais « en général » ne suffit pas pour un actionneur.
+- **Tool Runner du SDK ou agent hébergé** : moins de code, mais la boucle, la validation et le journal sont justement ce qu'on veut apprendre et montrer.
+
+**Conséquences** :
+- **Pièges notés** : bacpypes3 **lève** les erreurs BACnet (`AbortPDU`, `ErrorPDU`) au lieu de les renvoyer, et elles héritent de `BaseException`, pas d'`Exception` : un `except Exception` ne les attrape pas. Redémarrer l'automate vide son tableau de priorités, qui n'existe qu'en mémoire : une consigne de l'agent disparaît sans laisser de trace au journal.
+- **Un forçage oublié reste en place** : si personne ne demande à l'agent de rendre la main, la priorité 12 garde sa valeur. Prévu : une **dérogation temporisée** dans l'automate, qui tourne en permanence contrairement à l'agent.
+- **Validation au terminal seulement** : `input()` suppose quelqu'un devant l'écran. Pour faire tourner l'agent en conteneur sur le VPS, il faudra un autre canal de validation.
+- **Le BACnet de l'agent reste local** (`127.0.0.1`, port local 47809 pour ne pas gêner l'automate sur 47808). Sur le VPS, il passera par le réseau interne de Docker, sans port publié.
+- Coût : quelques centimes par question avec Opus, à mesurer avant tout fonctionnement planifié.
