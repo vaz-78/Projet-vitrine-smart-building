@@ -359,5 +359,4 @@ def tourner():
         time.sleep(PERIODE_AGENT)
 
 if __name__ == "__main__":
-    ecrire_consigne(19)
-    #tourner()
+    tourner()
