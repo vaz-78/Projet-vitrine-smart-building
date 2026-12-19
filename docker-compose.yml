@@ -102,11 +102,13 @@ services:
       - ./model/bureau.ttl:/model/bureau.ttl
     depends_on:
       - timescaledb
-      
+
 
   automate-bureau:
     build: ./bacnet
     restart: unless-stopped
+    ports:
+      - "47808:47808/udp"
     environment:
       MQTT_HOST: mosquitto
     depends_on:

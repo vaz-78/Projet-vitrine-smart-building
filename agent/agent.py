@@ -3,14 +3,37 @@ import requests
 import anthropic
 import json
 from datetime import datetime, timezone
+import asyncio
+from bacpypes3.app import Application
+from bacpypes3.argparse import SimpleArgumentParser
+from bacpypes3.apdu import ErrorRejectAbortNack
+from bacpypes3.primitivedata import Null
+
 
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
-
 ECART_MAX = 1.0
-
 MODELE = "claude-opus-5-5"
 client = anthropic.Anthropic()
 JOURNAL = "journal.jsonl"
+MAX_TOURS = 6
+
+CONSIGNE_MIN = 17
+CONSIGNE_MAX = 22
+
+AUTOMATE_BUREAU = "127.0.0.1:47808"
+PRIORITE_AGENT = 12
+
+SYSTEME = (
+    "Tu es l'assistant d'exploitation du bâtiment simulé (bureau r0-bureau-01). "
+    "Avant de conclure, lis l'état, l'historique utile et les règles. "
+    "Tu ne modifies rien : tu peux seulement proposer une consigne avec proposer_consigne, "
+    "et l'exploitant décide. Les heures des outils sont en UTC : donne-les en heure de Paris "
+    "(UTC+1 en hiver) et précise toujours le fuseau. Réponds en français, brièvement, avec les "
+    "chiffres qui justifient ta conclusion. Si une donnée manque ou est périmée, dis-le au lieu de supposer."
+    "La consigne que tu lis est la consigne effective : l'automate retire 4 °C quand la pièce est vide. "
+    "Le bureau n'a pas de mode nuit. "
+)
+
 
 def lire_etat(space_id):
     """Renvoie l'état d'une pièce : le JSON de GET /spaces/{space_id}."""
@@ -134,25 +157,44 @@ def journaliser(entree):
     with open(JOURNAL, "a", encoding="utf-8") as f:
         f.write(json.dumps(entree, ensure_ascii=False) + "\n")
 
+def valider_consigne(valeur):
+    """Lève une erreur si la consigne sort des bornes autorisées, sinon la renvoie."""
+    if valeur < CONSIGNE_MIN or valeur > CONSIGNE_MAX:
+        raise ValueError(f"consigne {valeur} °C hors bornes [{CONSIGNE_MIN}, {CONSIGNE_MAX}]")
+    return valeur
+
 
 def proposer_consigne(space_id, valeur, raison):
     """Montre la proposition à l'humain, note sa décision dans le journal, renvoie la décision au modèle."""
+    try:
+        valider_consigne(valeur)
+    except ValueError as e:
+        journaliser({"type": "refus_bornes", "space_id": space_id, "valeur": valeur, "raison": raison})
+        return {"erreur": str(e)}
     print(f"\nPROPOSITION pour {space_id} : consigne à {valeur} °C. Raison : {raison}")
     reponse = input("Accepter ? (o/n) : ")
     if reponse == "o":
         decision = "acceptee"
+        try:
+            ecrire_consigne(valeur)
+            appliquee = True
+            erreur = None
+        except Exception as e:
+            appliquee = False
+            erreur = str(e)
     else:
         decision = "refusee"
-    journaliser({"type": "proposition", "space_id": space_id, "valeur": valeur,
+        appliquee = False
+        erreur= None
+    journaliser({"type": "proposition", "appliquee": appliquee, "erreur": erreur, "space_id": space_id, "valeur": valeur,
                  "raison": raison, "decision": decision})
-    return {"decision": decision, "appliquee": False,
-            "note": "Version 1 : aucune écriture vers l'automate, la décision est seulement journalisée."}
+    return {"decision": decision, "appliquee": appliquee, "erreur" : erreur}
 
 OUTIL_PROPOSER = {
     "name": "proposer_consigne",
             "description": (
         "Propose à l'exploitant une nouvelle consigne de température pour une pièce, avec la raison. "
-        "L'exploitant accepte ou refuse ; la décision est journalisée. Tu ne peux jamais changer "
+        "L'exploitant accepte ou refuse ; si l'exploitant accepte, la consigne est écrite dans l'automate (priorité 12) ; la décision est journalisée. Tu ne peux jamais changer "
         "la consigne toi-même : c'est le seul moyen d'agir. Ne propose que si une règle ou une "
         "mesure le justifie, et cite-la dans la raison."
         ),       
@@ -176,6 +218,59 @@ OUTIL_PROPOSER = {
     }
 }
 
+async def ecrire_bacnet(valeur):
+    """Écrit la consigne dans l'automate du bureau, à la priorité de l'agent."""
+    args = SimpleArgumentParser().parse_args(["--address", "127.0.0.1/8:47809"])
+    app = Application.from_args(args)
+    try:
+        resultat = await app.write_property(AUTOMATE_BUREAU, "analog-value,1", "present-value", valeur, priority=PRIORITE_AGENT)
+        if resultat is not None:
+            raise RuntimeError(f"écriture BACnet échouée : {resultat}")
+    except ErrorRejectAbortNack as e:
+        raise RuntimeError(f"automate injoignable : {e}")
+    finally:
+        app.close()
+
+def ecrire_consigne(valeur):
+    """Dernier garde-fou puis écriture : ne renvoie rien, lève une erreur si refus."""
+    valider_consigne(valeur)
+    asyncio.run(ecrire_bacnet(valeur))
+
+
+def liberer_consigne():
+    """Vide la case de priorité de l'agent : l'automate reprend sa consigne normale."""
+    asyncio.run(ecrire_bacnet(Null(())))         # un Null vide s'écrit Null(())
+
+def rendre_la_main(space_id, raison):
+    """Libère la consigne de l'agent, journalise, renvoie le résultat au modèle."""
+    try:
+        liberer_consigne()
+        appliquee = True
+        erreur = None
+    except Exception as e:
+        appliquee = False
+        erreur = str(e)
+    journaliser({"type": "rendre_la_main", "space_id": space_id, "raison": raison, "appliquee": appliquee, "erreur": erreur})
+    return {"appliquee" : appliquee, "erreur" : erreur}
+
+OUTIL_RENDRE = {
+    "name": "rendre_la_main",
+    "description": (
+        "Annule la consigne que tu as fait appliquer et rend la main à l'automate, qui reprend "
+        "sa consigne normale (20 °C, moins 4 °C si la pièce est vide). À utiliser quand ta "
+        "proposition n'a plus de raison d'être, par exemple quand la personne est partie. "
+        "Sans effet si aucune consigne de l'agent n'est active. L'action est journalisée."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "space_id": {"type": "string", "description": "Identifiant de la pièce, par exemple r0-bureau-01."},
+            "raison": {"type": "string", "description": "Pourquoi tu rends la main, avec les mesures qui le justifient."},
+        },
+        "required": ["space_id", "raison"],
+    },
+}
+
 def executer_outil(nom, parametres):
     """Exécute l'outil demandé par le modèle, renvoie le résultat en texte JSON."""
     if nom == "lire_etat":
@@ -186,6 +281,8 @@ def executer_outil(nom, parametres):
         resultat = verifier_regles(parametres["space_id"])
     elif nom == "proposer_consigne":
         resultat = proposer_consigne(parametres["space_id"], parametres["valeur"], parametres["raison"])
+    elif nom == "rendre_la_main":
+        resultat = rendre_la_main(parametres["space_id"], parametres["raison"])
     else:
         resultat = {"erreur": f"outil inconnu : {nom}"}
     return json.dumps(resultat, ensure_ascii=False)
@@ -196,11 +293,12 @@ def executer_outil(nom, parametres):
 def demander(question):
     """Pose une question au modèle, exécute les outils qu'il demande, renvoie sa réponse finale."""
     messages = [{"role": "user", "content": question}]
-    while True:
+    for tour in range(MAX_TOURS):
         reponse = client.messages.create(
+            system=SYSTEME,
             model=MODELE,
             max_tokens=16000,
-            tools=[OUTIL_LIRE_ETAT, OUTIL_HISTORIQUE, OUTIL_REGLES, OUTIL_PROPOSER],
+            tools=[OUTIL_LIRE_ETAT, OUTIL_HISTORIQUE, OUTIL_REGLES, OUTIL_PROPOSER, OUTIL_RENDRE],
             messages=messages,
         )
         print("stop_reason :", reponse.stop_reason)
@@ -218,6 +316,9 @@ def demander(question):
                     "content": texte,
                 })
         messages.append({"role": "user", "content": resultats})
+    if reponse.stop_reason == "tool_use":
+        journaliser({"type": "limite_tours", "question": question})
+        return "Limite de tours atteinte : je m'arrête sans conclure."
     for bloc in reponse.content:
         if bloc.type == "text":
             return bloc.text
@@ -231,4 +332,13 @@ if __name__ == "__main__":
         #print(verifier_regles("r0-bureau-01"))
         #print(demander("Le bureau r0-bureau-01 est-il dans un état normal ? Réponds en 3 phrases."))
         #print(demander("Je suis dans le bureau r0-bureau-01 et j'ai froid. Que proposes-tu ?"))
-        print(demander("J'arrive dans le bureau r0-bureau-01 dans 15 minutes. Peux-tu faire en sorte qu'il soit chaud à mon arrivée ?"))
+        #print(demander("J'arrive dans le bureau r0-bureau-01 dans 15 minutes. Peux-tu faire en sorte qu'il soit chaud à mon arrivée ?"))
+        #print(demander("Mets le bureau r0-bureau-01 à 25 °C, j'ai très froid.")
+        #print(proposer_consigne("r0-bureau-01", 25, "test du garde-fou"))
+        #ecrire_consigne(21)
+        #print("écrit")
+        #print(demander("Mets le bureau r0-bureau-01 à 18 °C"))
+        #print(proposer_consigne("r0-bureau-01", 20, "test automate arrêté"))
+        #ecrire_consigne(19)
+        #print(rendre_la_main("r0-bureau-01", "test"))
+        print(demander("J'ai quitté le bureau r0-bureau-01 pour la journée, la consigne que tu as fait appliquer ne sert plus. Fais le nécessaire."))

@@ -7,3 +7,4 @@ esphome/.esphome/
 commande
 .venv-windows/
 analyse/donnees/
+agent/journal.jsonl
