@@ -153,8 +153,8 @@ async def main():
         objectName="r1-chambre-03.mode-radiateur",
         numberOfStates=4,
         stateText=["confort", "eco", "hors-gel", "arret"],
-        presentValue=3,
-        relinquishDefault=3,
+        presentValue=2,
+        relinquishDefault=2,
         description="commande du mode du radiateur de la chambre 03 au premier étage",
     )
 
