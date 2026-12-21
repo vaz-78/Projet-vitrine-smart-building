@@ -1,0 +1,97 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
+    
+
+  timescaledb:
+    image: timescale/timescaledb:2.30.1-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: valfld
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_GRAFANA: ${POSTGRES_PASSWORD_GRAFANA}
+      POSTGRES_PASSWORD_FASTAPI: ${POSTGRES_PASSWORD_FASTAPI}
+      POSTGRES_DB: building_twin
+    volumes:
+      - timescaledb:/var/lib/postgresql/data
+      - ./sql/100_measurements.sql:/docker-entrypoint-initdb.d/100_measurements.sql
+      - ./sql/200_grafana_reader.sql:/docker-entrypoint-initdb.d/200_grafana_reader.sql
+      - ./sql/300_fastapi_reader.sql:/docker-entrypoint-initdb.d/300_fastapi_reader.sql
+
+
+  grafana:
+    image: grafana/grafana:13.1.8
+    restart: unless-stopped
+    port:
+      - 3000:3000
+    environment:
+      GF_SECURITY_ADMIN_USER: valfld
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      POSTGRES_PASSWORD_GRAFANA: ${POSTGRES_PASSWORD_GRAFANA}
+    volumes:
+      - grafana-storage:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+
+
+  ingest:
+    build: ./ingest
+    restart: unless-stopped
+    environment:
+      MQTT_HOST: mosquitto
+      POSTGRES_HOST: timescaledb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      - timescaledb
+      - mosquitto
+
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    port:
+      - 8000:8000oui
+    environment:
+      POSTGRES_HOST: timescaledb
+      POSTGRES_PASSWORD_FASTAPI: ${POSTGRES_PASSWORD_FASTAPI}
+    volumes:
+      - ./model/chambre.ttl:/model/chambre.ttl
+      - ./model/bureau.ttl:/model/bureau.ttl
+    depends_on:
+      - timescaledb
+    
+
+  automate-chambre:
+    build: ./bacnet
+    restart: unless-stopped
+    command: ["python", "appareil.py", "--instance", "103"]
+    network_mode: host
+    environment:
+      MQTT_HOST: localhost
+    depends_on:
+      - mosquitto
+
+  zigbee2mqtt:
+      image: ghcr.io/koenkk/zigbee2mqtt
+      restart: unless-stopped
+      depends_on:
+        - mosquitto
+      volumes:
+        - ./zigbee2mqtt:/app/data
+        - /run/udev:/run/udev:ro
+      ports:
+        - "8080:8080"
+      environment:
+        - TZ=Europe/Paris
+      devices:
+        - /dev/serial/by-id/Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_b009711eb432f111a611f430984367d3-if00-port0:/dev/ttyUSB0
+
+
+volumes:
+  timescaledb:
+  grafana-storage:
+
