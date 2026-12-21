@@ -15,6 +15,8 @@ AUTOMATE_BUREAU = os.environ.get("AUTOMATE_BUREAU", "127.0.0.1:47808")
 BACNET_LOCAL = os.environ.get("BACNET_LOCAL", "127.0.0.1/8:47809")
 JOURNAL = os.environ.get("JOURNAL", "journal.jsonl")
 PERIODE_AGENT = int(os.environ.get("PERIODE_AGENT", "1800"))
+AUTOMATE_CHAMBRE = os.environ.get("AUTOMATE_CHAMBRE", "127.0.0.1:47808")
+
 
 NTFY = "https://ntfy.sh"
 TOPIC_PROPOSITION = os.environ["NTFY_TOPIC_AGENT"]          # nom long et aléatoire : quiconque le connaît peut répondre
@@ -28,6 +30,7 @@ MAX_TOURS = 6
 
 CONSIGNE_MIN = 17
 CONSIGNE_MAX = 22
+MODES_AGENT = {"confort": 1, "eco": 2, "hors-gel": 3}
 PRIORITE_AGENT = 12
 
 
@@ -171,6 +174,17 @@ def valider_consigne(valeur):
         raise ValueError(f"consigne {valeur} °C hors bornes [{CONSIGNE_MIN}, {CONSIGNE_MAX}]")
     return valeur
 
+def valider_mode(mode):
+    """Lève une erreur si le mode n'est pas autorisé à l'agent, sinon le renvoie."""
+    if mode not in MODES_AGENT:
+        raise ValueError(f"mode {mode} interdit à l'agent (autorisés : {MODES_AGENT})")
+    return MODES_AGENT[mode]
+
+def ecrire_mode(mode):
+    """Dernier garde-fou puis écriture du mode dans l'automate de la chambre."""
+    numero = valider_mode(mode)
+    asyncio.run(ecrire_bacnet(AUTOMATE_CHAMBRE, "multi-state-output,1", numero))
+
 
 def proposer_consigne(space_id, valeur, raison):
     """Montre la proposition à l'humain, note sa décision dans le journal, renvoie la décision au modèle."""
@@ -198,7 +212,65 @@ def proposer_consigne(space_id, valeur, raison):
                  "raison": raison, "decision": decision})
     return {"decision": decision, "appliquee": appliquee, "erreur" : erreur}
 
-OUTIL_PROPOSER = {
+def proposer_mode(space_id, mode, raison):
+    """Montre la proposition à l'humain, note sa décision dans le journal, renvoie la décision au modèle."""
+    try:
+        valider_mode(mode)
+    except ValueError as e:
+        journaliser({"type": "refus_mode", "space_id": space_id, "mode": mode, "raison": raison})
+        return {"erreur": str(e)}
+    print(f"\nPROPOSITION pour {space_id} : mode {mode}. Raison : {raison}")
+    reponse = demander_validation(f"{space_id} : mode {mode}. Raison : {raison}")
+    if reponse == "o":
+        decision = "acceptee"
+        try:
+            ecrire_mode(mode)
+            appliquee = True
+            erreur = None
+        except Exception as e:
+            appliquee = False
+            erreur = str(e)
+    else:
+        decision = "refusee"
+        appliquee = False
+        erreur= None
+    journaliser({"type": "proposition", "appliquee": appliquee, "erreur": erreur, "space_id": space_id, "mode": mode,
+                 "raison": raison, "decision": decision})
+    return {"decision": decision, "appliquee": appliquee, "erreur" : erreur}
+
+OUTIL_PROPOSER_MODE = {
+    "name": "proposer_mode",
+            "description": (
+        "Propose à l'exploitant un nouveau mode pour le radiateur d'une pièce équipée d'un fil pilote "
+        "(chambre r1-chambre-03), avec la raison. confort : le radiateur chauffe jusqu'à la température "
+        "réglée sur son propre thermostat ; eco : quelques degrés en dessous du confort ; hors-gel : "
+        "chauffe seulement pour éviter le gel (pièce inoccupée longtemps). L'exploitant accepte ou refuse ; "
+        "s'il accepte, le mode est écrit dans l'automate (priorité 12) ; la décision est journalisée. "
+        "Tu ne peux jamais changer le mode toi-même : c'est le seul moyen d'agir sur ce radiateur. "
+        "Ne propose que si une règle, une mesure ou une demande de l'occupant le justifie, et cite-la dans la raison."
+        ),       
+        "input_schema": {
+        "type": "object",
+        "properties": {
+            "space_id": {
+                "type": "string",
+                "description": "Identifiant de la pièce, au format étage-type-numéro, par exemple r0-bureau-01 (bureau du rez-de-chaussée) ou r1-chambre-03."
+            },
+            "mode" : {
+                "type" : "string",
+                "enum": ["confort", "eco", "hors-gel"],
+                "description" : "Nouvelle consigne proposée, en texte, entre hors-gel, eco et confort ."
+            },
+            "raison" : {
+                "type" : "string",
+                "description" : "Pourquoi : la règle déclenchée ou la mesure qui justifie la proposition, avec ses chiffres."
+            },
+        },
+        "required": ["space_id", "mode", "raison"],
+    }
+}
+
+OUTIL_PROPOSER_VALEUR = {
     "name": "proposer_consigne",
             "description": (
         "Propose à l'exploitant une nouvelle consigne de température pour une pièce, avec la raison. "
@@ -226,12 +298,13 @@ OUTIL_PROPOSER = {
     }
 }
 
-async def ecrire_bacnet(valeur):
-    """Écrit la consigne dans l'automate du bureau, à la priorité de l'agent."""
+
+async def ecrire_bacnet(adresse, objet, valeur):
+    """Écrit valeur dans present-value de objet, sur l'automate à adresse, à la priorité de l'agent."""
     args = SimpleArgumentParser().parse_args(["--address", BACNET_LOCAL])
     app = Application.from_args(args)
     try:
-        resultat = await app.write_property(AUTOMATE_BUREAU, "analog-value,1", "present-value", valeur, priority=PRIORITE_AGENT)
+        resultat = await app.write_property(adresse, objet, "present-value", valeur, priority=PRIORITE_AGENT)
         if resultat is not None:
             raise RuntimeError(f"écriture BACnet refusée : {resultat}")
     except ErrorRejectAbortNack as e:
@@ -242,12 +315,12 @@ async def ecrire_bacnet(valeur):
 def ecrire_consigne(valeur):
     """Dernier garde-fou puis écriture : ne renvoie rien, lève une erreur si refus."""
     valider_consigne(valeur)
-    asyncio.run(ecrire_bacnet(valeur))
+    asyncio.run(ecrire_bacnet(AUTOMATE_BUREAU, "analog-value,1", valeur))
 
 
 def liberer_consigne():
     """Vide la case de priorité de l'agent : l'automate reprend sa consigne normale."""
-    asyncio.run(ecrire_bacnet(Null(())))         # un Null vide s'écrit Null(())
+    asyncio.run(ecrire_bacnet(AUTOMATE_BUREAU, "analog-value,1", Null(())))         # un Null vide s'écrit Null(())
 
 def rendre_la_main(space_id, raison):
     """Libère la consigne de l'agent, journalise, renvoie le résultat au modèle."""
@@ -306,6 +379,8 @@ def executer_outil(nom, parametres):
         resultat = verifier_regles(parametres["space_id"])
     elif nom == "proposer_consigne":
         resultat = proposer_consigne(parametres["space_id"], parametres["valeur"], parametres["raison"])
+    elif nom == "proposer_mode":
+        resultat = proposer_mode(parametres["space_id"], parametres["mode"], parametres["raison"])
     elif nom == "rendre_la_main":
         resultat = rendre_la_main(parametres["space_id"], parametres["raison"])
     else:
@@ -323,7 +398,7 @@ def demander(question):
             system=SYSTEME,
             model=MODELE,
             max_tokens=16000,
-            tools=[OUTIL_LIRE_ETAT, OUTIL_HISTORIQUE, OUTIL_REGLES, OUTIL_PROPOSER, OUTIL_RENDRE],
+            tools=[OUTIL_LIRE_ETAT, OUTIL_HISTORIQUE, OUTIL_REGLES, OUTIL_PROPOSER_VALEUR, OUTIL_RENDRE, OUTIL_PROPOSER_MODE],
             messages=messages,
         )
         print("stop_reason :", reponse.stop_reason)
@@ -359,4 +434,5 @@ def tourner():
         time.sleep(PERIODE_AGENT)
 
 if __name__ == "__main__":
-    tourner()
+    #tourner()
+    ecrire_mode("arret")
