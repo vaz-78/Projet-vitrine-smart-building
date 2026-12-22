@@ -18,7 +18,9 @@ SEUILS_PERIME = {
 
 graphe = Graph()
 graphe.parse(Path(__file__).parent.parent / "model" / "chambre.ttl")
+graphe.parse(Path(__file__).parent.parent / "model" / "chambre-gtb.ttl")
 graphe.parse(Path(__file__).parent.parent / "model" / "bureau.ttl")
+
 
 
 REQUETE_PIECE = """

@@ -9,13 +9,15 @@ from bacpypes3.local.analog import AnalogInputObject
 from bacpypes3.local.analog import AnalogValueObjectCmd
 from bacpypes3.local.binary import BinaryInputObject, BinaryOutputObject
 from bacpypes3.local.multistate import MultiStateOutputObject
-from bacpypes3.basetypes import BinaryPV
+from bacpypes3.basetypes import BinaryPV, PriorityValue
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 
 TOPIC_RADIATEUR = "zigbee2mqtt/r1-chambre-03-radiateur/set"
 MODES_Z2M = {1: "comfort", 2: "eco", 3: "frost_protection", 4: "off"}
+PERIODE_BATTEMENT = 60
+DELAI_DEROGATION = 1800   # secondes d'absence avant de rendre la main (60 pour tester)
 
 POINTS = [
     # (point MQTT, numéro, unité, description, covIncrement)
@@ -60,14 +62,33 @@ async def surveiller_absence(client, presence_bi, relay_bo, delai_av):
 
 async def appliquer_mode(client, mode_radiateur):
     dernier = None
+    depuis_publication = 0 
     while True:
         await asyncio.sleep(1)
         valeur = mode_radiateur.presentValue
-        if valeur == dernier:
-            continue
-        message = json.dumps({"pilot_wire_mode": MODES_Z2M[valeur]})
-        await client.publish(TOPIC_RADIATEUR, message, qos=1)
+        depuis_publication = depuis_publication + 1
+        if valeur != dernier:
+            message = json.dumps({"pilot_wire_mode": MODES_Z2M[valeur]})
+            await client.publish(TOPIC_RADIATEUR, message, qos=1)
+        if valeur != dernier or depuis_publication >= PERIODE_BATTEMENT:
+            await client.publish("bt/home/r1-chambre-03/mode-radiateur", valeur, qos=1)   
+            depuis_publication = 0
         dernier = valeur
+
+
+async def surveiller_derogation(presence_bi, mode_radiateur):
+    vide_depuis = 0
+    while True:
+        await asyncio.sleep(1)
+        maintenant = datetime.now(ZoneInfo("Europe/Paris")).time()
+        case = mode_radiateur.priorityArray[11]
+        if case.null is not None or presence_bi.presentValue == BinaryPV.active or est_la_nuit(maintenant):
+            vide_depuis = 0
+            continue
+        vide_depuis = vide_depuis + 1
+        if vide_depuis >= DELAI_DEROGATION:
+            mode_radiateur.priorityArray[11] = PriorityValue(null=())
+            print("dérogation de l'agent levée après", vide_depuis, "s d'absence", flush=True)
 
 
 async def ecouter_mesures(client, objets, presence_bi):
@@ -174,7 +195,7 @@ async def main():
     try:
         async with aiomqtt.Client(os.environ.get("MQTT_HOST", "localhost")) as client:
             await asyncio.gather(ecouter_mesures(client, objets, presence_bi), surveiller_absence(client, presence_bi, relay_bo, delai_av), appliquer_mode(client, mode_radiateur),
-            appliquer_ordre(client, relay_bo)),    
+            appliquer_ordre(client, relay_bo), surveiller_derogation(presence_bi, mode_radiateur)),    
     finally:
         app.close()
 

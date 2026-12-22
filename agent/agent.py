@@ -16,6 +16,11 @@ BACNET_LOCAL = os.environ.get("BACNET_LOCAL", "127.0.0.1/8:47809")
 JOURNAL = os.environ.get("JOURNAL", "journal.jsonl")
 PERIODE_AGENT = int(os.environ.get("PERIODE_AGENT", "1800"))
 AUTOMATE_CHAMBRE = os.environ.get("AUTOMATE_CHAMBRE", "127.0.0.1:47808")
+COMMANDES_AGENT = {
+    "r0-bureau-01": (AUTOMATE_BUREAU, "analog-value,1"),
+    "r1-chambre-03": (AUTOMATE_CHAMBRE, "multi-state-output,1"),
+}
+
 
 
 NTFY = "https://ntfy.sh"
@@ -33,18 +38,39 @@ CONSIGNE_MAX = 22
 MODES_AGENT = {"confort": 1, "eco": 2, "hors-gel": 3}
 PRIORITE_AGENT = 12
 
+PIECES = os.environ.get("PIECES", "r1-chambre-03").split(",")
+
+DESCRIPTIONS_PIECES = {
+    "r0-bureau-01": (
+        "Le bureau r0-bureau-01 est simulé : son radiateur suit une consigne en °C, que tu changes "
+        "avec proposer_consigne (17 à 22 °C). L'automate retire 4 °C quand le bureau est vide, et la "
+        "consigne que tu lis est déjà la consigne effective. Le bureau n'a pas de mode nuit. "
+        "Ce que tu fais appliquer est levé par l'automate après 30 minutes d'absence."
+    ),
+    "r1-chambre-03": (
+        "La chambre r1-chambre-03 est réelle : son radiateur a un fil pilote, il ne reçoit pas de "
+        "température mais un mode, que tu changes avec proposer_mode (confort, eco ou hors-gel ; "
+        "jamais arrêt). En confort, le radiateur suit son propre thermostat. Le point mode-radiateur "
+        "vaut 1 confort, 2 éco, 3 hors-gel, 4 arrêt. Sans ordre de ta part, l'automate laisse la "
+        "chambre en éco. De 22 h 30 à 7 h, la chambre est considérée occupée, car le radar ne détecte "
+        "pas une personne immobile au lit. Ce que tu fais appliquer est levé par l'automate après "
+        "30 minutes d'absence hors de la nuit."
+    ),
+}
+
+textes = []
+for piece in PIECES:
+    textes.append(DESCRIPTIONS_PIECES[piece])
 
 SYSTEME = (
-    "Tu es l'assistant d'exploitation du bâtiment simulé (bureau r0-bureau-01). "
+    "Tu es l'assistant d'exploitation d'un bâtiment. Tu gères uniquement les pièces décrites ici. "
+    + " ".join(textes) + " " 
+    "Tu peux rendre la main avec rendre_la_main quand ton ordre ne sert plus. "
     "Avant de conclure, lis l'état, l'historique utile et les règles. "
-    "Tu ne changes une consigne que via proposer_consigne, validée par l'exploitant ; "
-    "tu peux rendre la main avec rendre_la_main. Les heures des outils sont en UTC : donne-les en heure de Paris "
+    "Les heures des outils sont en UTC : donne-les en heure de Paris "
     "(UTC+1 en hiver) et précise toujours le fuseau. Réponds en français, brièvement, avec les "
-    "chiffres qui justifient ta conclusion. Si une donnée manque ou est périmée, dis-le au lieu de supposer. "
-    "La consigne que tu lis est la consigne effective : l'automate retire 4 °C quand la pièce est vide. "
-    "Le bureau n'a pas de mode nuit. "
+    "chiffres qui justifient ta conclusion. Si une donnée manque ou est périmée, dis-le au lieu de supposer."
 )
-
 
 def lire_etat(space_id):
     """Renvoie l'état d'une pièce : le JSON de GET /spaces/{space_id}."""
@@ -89,7 +115,8 @@ OUTIL_HISTORIQUE = {
         "mesure n'a été reçue (capteur ou chaîne arrêtés). À utiliser après lire_etat pour savoir "
         "depuis quand une situation dure, si une valeur bouge encore (capteur figé) ou comment "
         "la pièce a réagi au chauffage. Points du bureau r0-bureau-01 : temperature, consigne, "
-        "presence, chauffage, co2."
+        "presence, chauffage, co2. Points de la chambre r1-chambre-03 : temperature, co2, humidity, "
+        "presence, relay, mode-radiateur."
     ),       
     "input_schema": {
         "type": "object",
@@ -276,7 +303,8 @@ OUTIL_PROPOSER_VALEUR = {
         "Propose à l'exploitant une nouvelle consigne de température pour une pièce, avec la raison. "
         "L'exploitant accepte ou refuse ; si l'exploitant accepte, la consigne est écrite dans l'automate (priorité 12) ; la décision est journalisée. Tu ne peux jamais changer "
         "la consigne toi-même : c'est le seul moyen d'agir. Ne propose que si une règle ou une "
-        "mesure le justifie, et cite-la dans la raison."
+        "mesure le justifie, et cite-la dans la raison. Uniquement pour le bureau r0-bureau-01 ; "
+        "pour la chambre, utilise proposer_mode."
         ),       
         "input_schema": {
         "type": "object",
@@ -318,14 +346,10 @@ def ecrire_consigne(valeur):
     asyncio.run(ecrire_bacnet(AUTOMATE_BUREAU, "analog-value,1", valeur))
 
 
-def liberer_consigne():
-    """Vide la case de priorité de l'agent : l'automate reprend sa consigne normale."""
-    asyncio.run(ecrire_bacnet(AUTOMATE_BUREAU, "analog-value,1", Null(())))         # un Null vide s'écrit Null(())
-
 def rendre_la_main(space_id, raison):
-    """Libère la consigne de l'agent, journalise, renvoie le résultat au modèle."""
+    """Libère la commande de l'agent dans la pièce, journalise, renvoie le résultat au modèle."""
     try:
-        liberer_consigne()
+        liberer(space_id)
         appliquee = True
         erreur = None
     except Exception as e:
@@ -334,13 +358,18 @@ def rendre_la_main(space_id, raison):
     journaliser({"type": "rendre_la_main", "space_id": space_id, "raison": raison, "appliquee": appliquee, "erreur": erreur})
     return {"appliquee" : appliquee, "erreur" : erreur}
 
+def liberer(space_id):
+    """Vide la case de priorité de l'agent sur la commande de la pièce : l'automate reprend la main."""
+    adresse, objet = COMMANDES_AGENT[space_id]
+    asyncio.run(ecrire_bacnet(adresse, objet, Null(())))
+
 OUTIL_RENDRE = {
     "name": "rendre_la_main",
     "description": (
-        "Annule la consigne que tu as fait appliquer et rend la main à l'automate, qui reprend "
-        "sa consigne normale (20 °C, moins 4 °C si la pièce est vide). À utiliser quand ta "
-        "proposition n'a plus de raison d'être, par exemple quand la personne est partie. "
-        "Sans effet si aucune consigne de l'agent n'est active. L'action est journalisée."
+        "Annule l'ordre que tu as fait appliquer dans une pièce (consigne du bureau ou mode de la "
+        "chambre) et rend la main à l'automate, qui reprend son fonctionnement normal. À utiliser "
+        "quand ton ordre n'a plus de raison d'être, par exemple quand la personne est partie. "
+        "Sans effet si aucun ordre de l'agent n'est actif. L'action est journalisée."
     ),
     "input_schema": {
         "type": "object",
@@ -423,16 +452,18 @@ def demander(question):
         if bloc.type == "text":
             return bloc.text
 
-ROUTINE = ("Vérifie le bureau r0-bureau-01 : état, règles, historique utile. "
-           "Propose une consigne seulement si une règle ou une mesure le justifie, "
-           "rends la main si ta consigne ne sert plus. Sinon, dis simplement que tout est normal.")
+ROUTINE = (f"Vérifie ces pièces : {', '.join(PIECES)}. État, règles, historique utile. "
+           "Ne propose un changement que si une règle, une mesure ou une demande le justifie, "
+           "rends la main si ton ordre ne sert plus. Sinon, dis simplement que tout est normal, pièce par pièce.")
 
 def tourner():
-    """Vérifie le bureau toutes les PERIODE_AGENT secondes, sans fin."""
+    """Vérifie les pièces de PIECES toutes les PERIODE_AGENT secondes, sans fin."""
     while True:
         print(demander(ROUTINE), flush=True)
         time.sleep(PERIODE_AGENT)
 
 if __name__ == "__main__":
     #tourner()
-    ecrire_mode("arret")
+    #ecrire_mode("confort")
+    rendre_la_main("r1-chambre-03", "test")
+    #rendre_la_main("r2-salon-01", "test")

@@ -100,6 +100,7 @@ services:
     volumes:
       - ./model/chambre.ttl:/model/chambre.ttl
       - ./model/bureau.ttl:/model/bureau.ttl
+      - ./model/chambre-gtb.ttl:/model/chambre-gtb.ttl
     depends_on:
       - timescaledb
 

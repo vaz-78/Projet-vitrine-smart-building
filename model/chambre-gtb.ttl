@@ -1,0 +1,48 @@
+@prefix brick: <https://brickschema.org/schema/Brick#> .
+@prefix home: <urn:bt:home#> .
+@prefix ref: <https://brickschema.org/schema/Brick/ref#> .
+@prefix bacnet: <http://data.ashrae.org/bacnet/2020#> .
+
+# Points de la GTB, ajoutés à la main (absents de l'IFC)
+home:node-01 brick:hasPoint home:r1-chambre-03.presence, home:r1-chambre-03.relay .
+home:radiateur-01 brick:hasPoint home:r1-chambre-03.mode-radiateur .
+
+home:r1-chambre-03.presence a brick:Occupancy_Sensor ;
+    ref:hasExternalReference home:r1-chambre-03.presence.bacnet,
+        home:r1-chambre-03.presence.timeseries .
+
+home:r1-chambre-03.presence.bacnet a ref:BACnetReference ;
+    bacnet:object-identifier "binary-input,1" ;
+    bacnet:objectOf home:automate-103 .
+
+home:r1-chambre-03.presence.timeseries a ref:TimeseriesReference ;
+    ref:hasTimeseriesId "home/r1-chambre-03/presence" ;
+    ref:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+
+
+home:r1-chambre-03.relay a brick:Relay_Command ;
+    ref:hasExternalReference home:r1-chambre-03.relay.bacnet,
+        home:r1-chambre-03.relay.timeseries .
+
+home:r1-chambre-03.relay.bacnet a ref:BACnetReference ;
+    bacnet:object-identifier "binary-output,1" ;
+    bacnet:objectOf home:automate-103 .
+
+home:r1-chambre-03.relay.timeseries a ref:TimeseriesReference ;
+    ref:hasTimeseriesId "home/r1-chambre-03/relay" ;
+    ref:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+
+
+home:r1-chambre-03.mode-radiateur a brick:Mode_Command ;
+    ref:hasExternalReference home:r1-chambre-03.mode-radiateur.bacnet,
+        home:r1-chambre-03.mode-radiateur.timeseries .
+
+home:r1-chambre-03.mode-radiateur.bacnet a ref:BACnetReference ;
+    bacnet:object-identifier "multi-state-output,1" ;
+    bacnet:objectOf home:automate-103 .
+
+home:r1-chambre-03.mode-radiateur.timeseries a ref:TimeseriesReference ;
+    ref:hasTimeseriesId "home/r1-chambre-03/mode-radiateur" ;
+    ref:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .

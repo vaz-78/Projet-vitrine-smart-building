@@ -17,6 +17,14 @@ i2c:
   scl: GPIO22
   scan: true
 
+interval:
+  - interval: 60s
+    then:
+      - mqtt.publish:
+          topic: bt/home/r1-chambre-03/presence
+          payload: !lambda 'return id(radar_presence).state ? "ON" : "OFF";'
+          payload: !lambda 'return id(relay_active).state ? "ON" : "OFF";'
+
 ota:
   - platform: esphome
 
@@ -70,6 +78,8 @@ binary_sensor:
     has_target:
       name: presence
       state_topic: bt/home/r1-chambre-03/presence
+      id: radar_presence
+
 
 switch:
   - platform: gpio
@@ -78,3 +88,7 @@ switch:
     restore_mode: ALWAYS_OFF
     state_topic: bt/home/r1-chambre-03/relay
     command_topic: bt/home/r1-chambre-03/relay/set
+    has_target:
+      id: relay_active
+      name: relay
+      state_topic: bt/home/r1-chambre-03/relay
