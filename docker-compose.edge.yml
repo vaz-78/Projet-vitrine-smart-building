@@ -27,7 +27,7 @@ services:
   grafana:
     image: grafana/grafana:13.1.8
     restart: unless-stopped
-    port:
+    ports:
       - 3000:3000
     environment:
       GF_SECURITY_ADMIN_USER: valfld
@@ -53,8 +53,8 @@ services:
   api:
     build: ./api
     restart: unless-stopped
-    port:
-      - 8000:8000oui
+    ports:
+      - 8000:8000
     environment:
       POSTGRES_HOST: timescaledb
       POSTGRES_PASSWORD_FASTAPI: ${POSTGRES_PASSWORD_FASTAPI}
