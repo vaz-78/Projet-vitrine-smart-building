@@ -461,3 +461,44 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - **Mêmes noms de service** que la stack de dev du portable : lancer le compose edge sur le portable arrête ou mélange les conteneurs de dev. On ne le lance que sur edge-01.
 - **Passerelle Modbus** (XY-MD02, PZEM-016) à ajouter sur edge-01 avec son propre chemin `/dev/serial/by-id/…`, jamais `/dev/ttyUSB0` (déjà pris dans le conteneur Zigbee2MQTT).
 - Le Wi-Fi devient un point de faiblesse : si edge-01 perd le réseau, la régulation continue en local, mais plus personne ne le voit.
+
+## 2026-12-24 : un seul agent pour tout le bâtiment, qui pilote le mode du radiateur réel
+
+**Contexte** : l'agent du 19 décembre ne connaissait que le bureau simulé. Il écrivait une consigne en °C, à une adresse BACnet et sur un objet écrits en dur. La chambre est réelle et son radiateur a un fil pilote : il ne reçoit pas de température, mais un mode (confort, éco, hors-gel, arrêt), via l'objet `multi-state-output,1` de l'automate 103 sur edge-01. Le but de la phase 2 est que l'agent pilote ce vrai radiateur, toujours avec une validation humaine.
+
+**Décision** : **un seul agent**, dont le code accepte n'importe quelle pièce, et dont le déploiement choisit les pièces qu'il gère.
+- **Code multi-pièces** : les outils reçoivent `space_id`. `ecrire_bacnet(adresse, objet, valeur)` est générique. `COMMANDES_AGENT` associe chaque pièce à son automate et à son objet de commande, et `rendre_la_main` vaut pour toutes les pièces (`liberer(space_id)` écrit `Null` à la priorité 12).
+- **Un outil par geste** : `proposer_consigne` (°C, 17 à 22, bureau) et `proposer_mode` (chambre) restent séparés. Le modèle envoie un **mot** (`"enum": ["confort", "eco", "hors-gel"]`), que `MODES_AGENT` traduit en numéro BACnet ; l'automate le retraduit pour Zigbee2MQTT (`MODES_Z2M`). **Jamais « arrêt »** pour l'agent : garde-fou en Python dans `valider_mode`.
+- **Priorité 12**, comme pour le bureau. L'automate garde son repli en éco.
+- **Dérogation temporisée dans l'automate de la chambre** (`surveiller_derogation`) : la case 12 du mode est vidée après 30 min d'absence, **sauf la nuit** (22 h 30 - 7 h).
+- **L'agent voit la chambre** : l'automate publie le mode sur `bt/home/r1-chambre-03/mode-radiateur` (bornes de l'ingest `[1, 4]`), et `model/chambre-gtb.ttl` ajoute la présence (`Occupancy_Sensor`), le relais (`Relay_Command`) et le mode (`Mode_Command`) au modèle Brick. L'API charge ce fichier en plus de `chambre.ttl`.
+- **Battement de cœur** : les points d'état (mode, présence, relais) sont republiés toutes les 60 s, en plus de chaque changement (automate pour le mode, `interval` + `mqtt.publish` dans ESPHome pour la présence et le relais).
+- **Règles par type de pièce** : `hors_bande` et `chauffe_trop_chaud` seulement si la pièce a une consigne ; nouvelle règle `confort_piece_vide` (confort, personne, hors nuit) pour la chambre.
+- **Pièces choisies au déploiement** : variable `PIECES` (sur edge-01, `r1-chambre-03`). `SYSTEME` est construit à partir de `DESCRIPTIONS_PIECES`, et `ROUTINE` liste les pièces de `PIECES`.
+- **L'agent tourne sur edge-01**, service `agent` de `docker-compose.edge.yml` en `network_mode: host` : automate à `192.168.1.93:47808`, BACnet de l'agent sur `192.168.1.93/24:47809`, API sur `localhost:8000`, Haiku toutes les 30 min, validation sur le téléphone par ntfy.
+
+**Pourquoi** :
+- **Un agent central** : ajouter une pièce doit coûter une ligne dans `COMMANDES_AGENT` et un paragraphe dans `DESCRIPTIONS_PIECES`, pas une réécriture. C'est la logique du projet depuis la phase 0 (topics, ingest, Brick, API acceptent déjà d'autres pièces).
+- **Le déploiement décide** : sur edge-01, l'agent ne peut pas joindre l'automate du bureau (son BACnet n'est pas exposé hors du VPS), et le faire tourner sur une pièce simulée coûte des tokens pour rien. Le bureau reste un banc d'essai, lancé sur le portable avec `PIECES=r0-bureau-01`.
+- **Un mot plutôt qu'un code** : un modèle se trompe moins sur « confort » que sur « 1 », et l'`enum` l'empêche d'inventer un autre mot.
+- **Pas d'arrêt** : en hiver, arrêter le chauffage d'une chambre est le seul ordre qui peut faire du tort. Le hors-gel suffit pour une longue absence.
+- **Pas de dérogation la nuit** : le radar ne détecte pas une personne immobile au lit ; sans cette exception, l'automate couperait le confort en pleine nuit.
+- **Battement de cœur** : l'API déclare un point périmé après 120 s sans valeur. Un état publié seulement aux changements paraîtrait périmé toute la journée, et l'agent refuserait de conclure. Avec un battement, le silence veut vraiment dire « panne ».
+- **Bornes de l'ingest `[1, 4]`, pas `[1, 3]`** : les bornes rejettent les valeurs impossibles, pas les valeurs interdites à l'agent. Un vrai arrêt (posé à la main depuis YABE) doit être enregistré, sinon la base mentirait.
+- **`chambre-gtb.ttl` à part** : `chambre.ttl` est généré depuis l'IFC par `ifc_vers_brick.py`, et une modification à la main disparaîtrait à la prochaine génération. RDF fusionne les deux fichiers dans le même graphe.
+- **`network_mode: host` pour l'agent** : l'automate est déjà en réseau host, donc il n'a pas de nom de service Docker. Une écriture BACnet est confirmée : l'automate répond à l'adresse de l'agent, qui doit donc avoir sa propre adresse IP et son propre port sur la vraie carte réseau.
+
+**Testé** :
+- Au bureau, en `127.0.0.1` : `ecrire_mode("confort")` → `{"pilot_wire_mode": "comfort"}` ; `"arret"` → `ValueError`, rien publié ; `proposer_mode` refusé sur le téléphone → rien, accepté → `frost_protection`. Dérogation à 60 s : confort puis retour en éco. `rendre_la_main` : chambre libérée, pièce inconnue refusée proprement (`KeyError` attrapée et renvoyée au modèle).
+- Le 24 décembre sur edge-01, avec le vrai radiateur : « Je rentre dans ma chambre dans 20 minutes et il fait froid » → l'agent lit l'état, l'historique et les règles, propose confort avec une raison chiffrée, validation sur le téléphone, ordre appliqué. La routine suivante conclut « tout est normal » et ne rend pas la main.
+
+**Écarté** :
+- **Un outil unique pour la consigne et le mode** : schéma ambigu (`2` = 2 °C ou éco ?) et un `if` de plus dans chaque garde-fou.
+- **Importer `est_la_nuit` depuis `appareil.py`** : importer un fichier exécute tout son code, donc ça aurait démarré un second automate dans l'agent. La fonction est recopiée (trois lignes).
+- **Laisser l'agent rendre la main lui-même** : il n'a aucune mémoire d'un appel à l'autre. L'automate, qui tourne en permanence, s'en charge.
+
+**Conséquences** :
+- **L'agent ne sait pas ce qu'il a fait lui-même** : à la routine qui suit sa proposition, il voit le confort sans savoir s'il vient de lui. Prochaine étape envisagée : un outil `lire_journal`.
+- Deux validations peuvent arriver en même temps (routine + demande à la main) sur le même topic de réponse ntfy : lire le texte avant d'accepter.
+- Le service `agent` du VPS doit recevoir `PIECES: r0-bureau-01` s'il est relancé (sinon il prendrait la chambre par défaut).
+- Coût : Haiku, une routine toutes les 30 min, à mesurer sur quelques jours.
