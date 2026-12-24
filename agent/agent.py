@@ -186,7 +186,9 @@ OUTIL_REGLES = {
         "Applique les règles d'exploitation à une pièce et renvoie la liste des alertes "
         "(liste vide si tout est normal). Règles actuelles : hors_bande (température à plus "
         "de 1 °C de la consigne) et chauffe_trop_chaud (chauffage allumé alors que la "
-        "température dépasse la consigne de plus de 1 °C). Les seuils sont fixés par "
+        "température dépasse la consigne de plus de 1 °C), pour les pièces qui ont une consigne ; "
+        "confort_piece_vide (radiateur en confort alors que la pièce est vide, hors nuit 22 h 30 - 7 h), "
+        "pour les pièces à fil pilote. Les seuils sont fixés par "
         "l'exploitant : à utiliser pour savoir si une situation est anormale, et citer "
         "ces résultats plutôt que juger soi-même."
         ),       
