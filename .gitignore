@@ -8,3 +8,5 @@ commande
 .venv-windows/
 analyse/donnees/
 agent/journal.jsonl
+# Données Zigbee2MQTT du mini PC (contient la clé du réseau Zigbee)
+zigbee2mqtt/
