@@ -111,6 +111,19 @@ services:
       - automate-chambre
       - api
 
+  passerelle-modbus:
+    build: ./modbus
+    restart: unless-stopped
+    environment:
+      MQTT_HOST: mosquitto        # réseau Docker normal, pas « host »
+      MODBUS_PORT: /dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A5069RR4-if00-port0
+    volumes:
+      - /dev:/dev
+    device_cgroup_rules:
+      - "c 188:* rmw"
+    depends_on:
+      - mosquitto
+
 
 volumes:
   timescaledb:
