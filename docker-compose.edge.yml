@@ -104,6 +104,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       NTFY_TOPIC_AGENT: ${NTFY_TOPIC}
       PIECES: r1-chambre-03
+      PYTHONUNBUFFERED: "1"
     volumes:
       - agent-journal:/data
     depends_on:
