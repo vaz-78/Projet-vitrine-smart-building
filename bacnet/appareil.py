@@ -62,16 +62,15 @@ async def surveiller_absence(client, presence_bi, relay_bo, delai_av):
 
 async def appliquer_mode(client, mode_radiateur):
     dernier = None
-    depuis_publication = 0 
+    depuis_publication = 0
     while True:
         await asyncio.sleep(1)
         valeur = mode_radiateur.presentValue
         depuis_publication = depuis_publication + 1
-        if valeur != dernier:
+        if valeur != dernier or depuis_publication >= PERIODE_BATTEMENT:
             message = json.dumps({"pilot_wire_mode": MODES_Z2M[valeur]})
             await client.publish(TOPIC_RADIATEUR, message, qos=1)
-        if valeur != dernier or depuis_publication >= PERIODE_BATTEMENT:
-            await client.publish("bt/home/r1-chambre-03/mode-radiateur", valeur, qos=1)   
+            await client.publish("bt/home/r1-chambre-03/mode-radiateur", valeur, qos=1)
             depuis_publication = 0
         dernier = valeur
 
