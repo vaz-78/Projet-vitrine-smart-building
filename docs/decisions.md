@@ -420,3 +420,44 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - **Validation au terminal seulement** : `input()` suppose quelqu'un devant l'écran. Pour faire tourner l'agent en conteneur sur le VPS, il faudra un autre canal de validation.
 - **Le BACnet de l'agent reste local** (`127.0.0.1`, port local 47809 pour ne pas gêner l'automate sur 47808). Sur le VPS, il passera par le réseau interne de Docker, sans port publié.
 - Coût : quelques centimes par question avec Opus, à mesurer avant tout fonctionnement planifié.
+
+## 2026-12-24 : la chambre tourne sur le mini PC edge-01
+
+**Contexte** : jusqu'ici, la stack de la chambre tournait sur le PC fixe ou sur le portable, qui ne restent pas allumés en permanence (historique plein de trous, données éclatées entre deux machines). Le VPS porte le bureau simulé, mais il ne peut pas parler BACnet en broadcast avec la maison ni brancher une clé Zigbee ou RS485. Depuis le 20 décembre, un mini PC (HP t630, Debian 13) pilote le radiateur réel avec Zigbee2MQTT. Il restait à y mettre toute la chambre.
+
+**Décision** : le mini PC **edge-01** devient la passerelle de terrain de la chambre, allumé 24 h/24.
+- **Réseau** : clé Wi-Fi USB BrosTrend AX9L (puce MediaTek MT7921AU, pilote dans le noyau Linux, paquet `firmware-misc-nonfree`), adresse fixe `192.168.1.93` réservée dans la Freebox, administration par SSH depuis le portable, démarrage sans interface graphique (`multi-user.target`).
+- **Un compose dans le dépôt** : `docker-compose.edge.yml` avec `mosquitto` (port 1883 publié pour node-01), `zigbee2mqtt` (clé Zigbee par son chemin `/dev/serial/by-id/usb-…`), `timescaledb`, `ingest`, `grafana` (3000), `api` (8000) et `automate-chambre`. Sur edge-01 : `git clone`, un `.env` écrit à la main, `docker compose -f docker-compose.edge.yml up -d --build`.
+- **Les données de Zigbee2MQTT restent hors de Git** (`zigbee2mqtt/` dans `.gitignore`) : elles contiennent la clé du réseau Zigbee, et le dépôt est public. Elles ont été copiées depuis l'ancien dossier `~/edge`, ce qui a gardé l'appairage du radiateur.
+- **`automate-chambre` en `network_mode: host`**, lancé avec `appareil.py --instance 103 --address 192.168.1.93/24` et `MQTT_HOST: localhost`.
+- **Repli du mode radiateur en éco** (`presentValue` et `relinquishDefault` = 2) au lieu du hors-gel choisi le 17 décembre.
+- **L'ordre au radiateur repart toutes les 60 s** : `appliquer_mode` publie `zigbee2mqtt/r1-chambre-03-radiateur/set` au changement **et** à chaque battement (`PERIODE_BATTEMENT = 60`), en même temps que la mesure `bt/home/r1-chambre-03/mode-radiateur`.
+- **node-01** publie vers `192.168.1.93`.
+
+**Pourquoi** :
+- **Sur place plutôt que dans le cloud** : BACnet découvre les appareils par broadcast et n'a pas d'authentification, il reste donc sur le réseau local. Les clés USB (Zigbee, plus tard RS485) doivent être branchées physiquement. Et si internet tombe, la chambre doit continuer à être régulée.
+- **Pas de Coolify sur edge-01** : il consomme 1 à 2 Go de mémoire (base, Redis, proxy) sur une petite machine, il occupe le port 8080 de Zigbee2MQTT, et il gère mal le passage des clés USB et `network_mode: host`. Une passerelle de terrain doit rester simple : `git pull` puis `docker compose up`. Coolify garde son intérêt sur le VPS, pour les domaines et le HTTPS.
+- **`network_mode: host`** : dans le réseau « bridge » de Docker, le Who-Is de YABE (envoyé en broadcast) n'atteint pas le conteneur, et le conteneur répondrait avec une adresse interne en 172.x. C'est le même problème que le NAT de WSL sur le PC fixe. En mode `host`, l'automate utilise directement la carte réseau du mini PC. En contrepartie, il ne voit plus les noms de service Docker : le broker est sur `localhost`.
+- **`--address …/24`** : sans masque, bacpypes3 n'écoute que sur `192.168.1.93`, et Linux ne lui remet pas les messages envoyés à `192.168.1.255`. Avec le `/24`, il ouvre aussi l'écoute du broadcast, et YABE le trouve.
+- **Éco plutôt que hors-gel** : en tertiaire, la nuit et le week-end passent en réduit (éco) ; le hors-gel est réservé aux longues absences. Pour une chambre occupée tous les jours, un repli en hors-gel (≈ 7 °C) gèle l'occupant pour rien, alors que l'éco (≈ confort − 3,5 °C) protège sans gaspiller.
+- **Renvoi périodique** : au premier lancement, l'automate a démarré avant que Zigbee2MQTT écoute. Son unique ordre est parti dans le vide, et le radiateur est resté en confort. Renvoyer le même mode toutes les minutes ne change rien pour le radiateur, mais couvre un redémarrage de Zigbee2MQTT, du mini PC ou une coupure du module.
+
+**Testé** le 24 décembre :
+- `mosquitto_sub` sur `…/set` : l'automate envoie `{"pilot_wire_mode": "eco"}`, le NodOn confirme `"pilot_wire_mode":"eco"` et sa puissance passe de **1 386 W à 0 W**. L'écran du radiateur affiche toujours sa consigne de confort, puisque le fil pilote n'y est pas affiché ;
+- après le correctif, l'ordre repasse toutes les 60 s ;
+- node-01 vers edge-01 : `temperature`, `humidity`, `pressure`, `co2`, `presence`, `relay` et `mode-radiateur` arrivent en base dans la minute ;
+- `ss -ulpn` montre l'écoute sur `.93` puis aussi sur `.255` avec le `/24` ; YABE (depuis un PC de la maison) trouve l'appareil 103 avec tous ses objets.
+
+**Écarté** :
+- **Ethernet** : pas de prise réseau dans la chambre.
+- **Clés Wi-Fi à puce Realtek ou inconnue** (TP-Link Archer TX20U Nano, UGREEN AX1800) : pilotes à installer à la main, qui cassent souvent après une mise à jour du noyau.
+- **Garder le compose hors du dépôt** (dossier `~/edge`) : l'ingest et l'automate se construisent depuis le dépôt, et TimescaleDB a besoin des scripts `sql/`.
+- **Attendre que Zigbee2MQTT annonce `online`** avant d'envoyer l'ordre : plus élégant, mais ne couvre pas une coupure du module ; le renvoi périodique couvre tous les cas avec trois lignes.
+
+**Conséquences** :
+- La chambre a un **historique continu depuis le 24 décembre** sur edge-01 (les anciennes données du fixe et du portable restent où elles sont).
+- **Sécurité à reprendre** : mosquitto accepte les connexions anonymes et l'interface de Zigbee2MQTT (`:8080`) n'a pas de mot de passe. N'importe quel appareil du Wi-Fi peut publier un ordre ou appairer un module. C'est acceptable à la maison pour l'instant, à durcir (`allow_anonymous false`, `frontend: auth_token`).
+- **Image `zigbee2mqtt` sans version** : un redémarrage peut télécharger une nouvelle version. À figer.
+- **Mêmes noms de service** que la stack de dev du portable : lancer le compose edge sur le portable arrête ou mélange les conteneurs de dev. On ne le lance que sur edge-01.
+- **Passerelle Modbus** (XY-MD02, PZEM-016) à ajouter sur edge-01 avec son propre chemin `/dev/serial/by-id/…`, jamais `/dev/ttyUSB0` (déjà pris dans le conteneur Zigbee2MQTT).
+- Le Wi-Fi devient un point de faiblesse : si edge-01 perd le réseau, la régulation continue en local, mais plus personne ne le voit.
