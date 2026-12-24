@@ -33,7 +33,7 @@ wifi:
   password: !secret wifi_password
 
 mqtt:
-  broker: 192.168.1.74         
+  broker: 192.168.1.93         
   port: 1883
   topic_prefix: bt/home/node-01
   log_topic: null
