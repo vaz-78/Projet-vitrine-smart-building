@@ -1,14 +1,15 @@
 import os
+import time
 import requests
 import anthropic
 import json
-from datetime import datetime, timezone
 import asyncio
 from bacpypes3.app import Application
 from bacpypes3.argparse import SimpleArgumentParser
 from bacpypes3.apdu import ErrorRejectAbortNack
 from bacpypes3.primitivedata import Null
-import time
+from datetime import datetime, timezone, time as horaire
+from zoneinfo import ZoneInfo
 
 MODELE = os.environ.get("MODELE", "claude-opus-5-5")
 AUTOMATE_BUREAU = os.environ.get("AUTOMATE_BUREAU", "127.0.0.1:47808")
@@ -37,6 +38,9 @@ CONSIGNE_MIN = 17
 CONSIGNE_MAX = 22
 MODES_AGENT = {"confort": 1, "eco": 2, "hors-gel": 3}
 PRIORITE_AGENT = 12
+
+DEBUT_NUIT = horaire(22, 30)
+FIN_NUIT = horaire(7, 0)
 
 PIECES = os.environ.get("PIECES", "r1-chambre-03").split(",")
 
@@ -71,6 +75,10 @@ SYSTEME = (
     "(UTC+1 en hiver) et précise toujours le fuseau. Réponds en français, brièvement, avec les "
     "chiffres qui justifient ta conclusion. Si une donnée manque ou est périmée, dis-le au lieu de supposer."
 )
+
+def est_la_nuit(heure):
+    # heure : un objet time, par ex. time(23, 15)
+    return heure >= DEBUT_NUIT or heure < FIN_NUIT
 
 def lire_etat(space_id):
     """Renvoie l'état d'une pièce : le JSON de GET /spaces/{space_id}."""
@@ -154,15 +162,21 @@ def verifier_regles(space_id):
     chauffage = valeur(etat, "chauffage")
     alertes = []
 
-    # Règle 1 : température trop loin de la consigne
-    ecart = abs(temperature - consigne)
-    if ecart > ECART_MAX:
-        alertes.append({"regle": "hors_bande",
-                        "detail": f"température {temperature} °C, consigne {consigne} °C, écart {ecart} °C"})
+    if consigne is not None:
+        ecart = abs(temperature - consigne)
+        if ecart > ECART_MAX:
+            alertes.append({"regle": "hors_bande",
+                            "detail": f"température {temperature} °C, consigne {consigne} °C, écart {ecart} °C"})
 
-    # Règle 2 : chauffage allumé alors qu'il fait déjà trop chaud
-    if chauffage == 1 and temperature > (consigne + ECART_MAX):
-        alertes.append({"regle": "chauffe_trop_chaud", "detail": f"température {temperature} °C, consigne {consigne} °C, écart {ecart} °C"})
+        if chauffage == 1 and temperature > (consigne + ECART_MAX):
+            alertes.append({"regle": "chauffe_trop_chaud", "detail": f"température {temperature} °C, consigne {consigne} °C, écart {ecart} °C"})
+
+    mode = valeur(etat, "mode-radiateur")
+    presence = valeur(etat, "presence")
+    maintenant = datetime.now(ZoneInfo("Europe/Paris")).time()
+    # Règle 3 : radiateur en confort alors que la pièce est vide (hors nuit)
+    if mode == 1 and presence == 0 and not est_la_nuit(maintenant):
+        alertes.append({"regle": "confort_piece_vide", "detail": f"mode {mode} (confort), présence {presence}, à {maintenant:%H:%M} heure de Paris"})
 
     return alertes
 
