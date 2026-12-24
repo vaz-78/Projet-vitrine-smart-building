@@ -58,7 +58,8 @@ DESCRIPTIONS_PIECES = {
         "vaut 1 confort, 2 éco, 3 hors-gel, 4 arrêt. Sans ordre de ta part, l'automate laisse la "
         "chambre en éco. De 22 h 30 à 7 h, la chambre est considérée occupée, car le radar ne détecte "
         "pas une personne immobile au lit. Ce que tu fais appliquer est levé par l'automate après "
-        "30 minutes d'absence hors de la nuit."
+        "30 minutes d'absence hors de la nuit. Le point relay commande une charge USB de test sur "
+        "node-01 : il n'a rien à voir avec le radiateur."
     ),
 }
 
@@ -73,7 +74,8 @@ SYSTEME = (
     "Avant de conclure, lis l'état, l'historique utile et les règles. "
     "Les heures des outils sont en UTC : donne-les en heure de Paris "
     "(UTC+1 en hiver) et précise toujours le fuseau. Réponds en français, brièvement, avec les "
-    "chiffres qui justifient ta conclusion. Si une donnée manque ou est périmée, dis-le au lieu de supposer."
+    "chiffres qui justifient ta conclusion. Si une donnée manque ou est périmée, dis-le au lieu de supposer. "
+    "Ne promets jamais d'action future : tu ne gardes aucune mémoire d'un appel à l'autre."
 )
 
 def est_la_nuit(heure):
@@ -479,7 +481,4 @@ def tourner():
         time.sleep(PERIODE_AGENT)
 
 if __name__ == "__main__":
-    #tourner()
-    #ecrire_mode("confort")
-    rendre_la_main("r1-chambre-03", "test")
-    #rendre_la_main("r2-salon-01", "test")
+    tourner()
