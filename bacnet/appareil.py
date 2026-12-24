@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 
 TOPIC_RADIATEUR = "zigbee2mqtt/r1-chambre-03-radiateur/set"
+TOPIC_ETAT_RADIATEUR = "zigbee2mqtt/r1-chambre-03-radiateur"
 MODES_Z2M = {1: "comfort", 2: "eco", 3: "frost_protection", 4: "off"}
 PERIODE_BATTEMENT = 60
 DELAI_DEROGATION = 1800   # secondes d'absence avant de rendre la main (60 pour tester)
@@ -42,6 +43,15 @@ FIN_NUIT = time(7, 0)
 def est_la_nuit(heure):
     # heure : un objet time, par ex. time(23, 15)
     return heure >= DEBUT_NUIT or heure < FIN_NUIT
+
+async def traduire_radiateur(client, payload):
+    """Reçoit le JSON du NodOn, publie puissance et énergie sur bt/..., ne renvoie rien."""
+    etat = json.loads(payload)          # l'inverse de json.dumps
+    if "power" in etat:
+        await client.publish("bt/home/r1-chambre-03/power-radiateur", etat["power"], qos=1)
+    if "energy" in etat:
+        energie_wh = round(etat["energy"] * 1000)
+        await client.publish("bt/home/r1-chambre-03/energy-radiateur", energie_wh, qos=1)
 
 async def surveiller_absence(client, presence_bi, relay_bo, delai_av):
     vide_depuis = 0        # secondes passées dans une pièce vide
@@ -92,7 +102,12 @@ async def surveiller_derogation(presence_bi, mode_radiateur):
 
 async def ecouter_mesures(client, objets, presence_bi):
     await client.subscribe("bt/home/r1-chambre-03/+")
+    await client.subscribe(TOPIC_ETAT_RADIATEUR)
     async for message in client.messages:
+
+        if message.topic.value == TOPIC_ETAT_RADIATEUR:
+            await traduire_radiateur(client, message.payload)
+            continue
 
         topic = message.topic.value.split("/")
         point = topic[3]
