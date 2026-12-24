@@ -502,3 +502,36 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - Deux validations peuvent arriver en même temps (routine + demande à la main) sur le même topic de réponse ntfy : lire le texte avant d'accepter.
 - Le service `agent` du VPS doit recevoir `PIECES: r0-bureau-01` s'il est relancé (sinon il prendrait la chambre par défaut).
 - Coût : Haiku, une routine toutes les 30 min, à mesurer sur quelques jours.
+
+## 2026-12-24 : capteurs Modbus sur edge-01 et consommation réelle du radiateur
+
+**Contexte** : la chambre tourne sur edge-01, mais les deux capteurs Modbus (XY-MD02 et PZEM-016) étaient encore reliés au PC fixe, qui n'est pas allumé en permanence. Et on commandait le radiateur sans savoir ce qu'il consommait, alors que le NodOn SIN-4-FP-21 mesure sa puissance (W) et son énergie (kWh) et les publie dans le JSON de `zigbee2mqtt/r1-chambre-03-radiateur`, que l'ingest n'écoute pas.
+
+**Décision** :
+- **Passerelle Modbus sur edge-01** : service `passerelle-modbus` dans `docker-compose.edge.yml`, même code que sur le PC fixe. Le port est donné par son chemin stable, `/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A5069RR4-if00-port0`.
+- **Le PZEM-016 mesure maintenant la prise du bureau** (mini PC, portable, PC fixe, écran) au lieu d'une lampe de test. Ses points gardent leurs noms (`power`, `energy`…).
+- **L'automate de la chambre traduit les mesures du NodOn** : `traduire_radiateur`, dans `bacnet/appareil.py`, republie `bt/home/r1-chambre-03/power-radiateur` (W) et `energy-radiateur` (Wh, kWh × 1000).
+- **Les deux points existent partout** : bornes et unités de l'ingest, objets BACnet `analog-input,13` et `14`, modèle Brick (`Active_Power_Sensor` et `Electric_Energy_Sensor`, points de `radiateur-01` dans `chambre-gtb.ttl`), API et description donnée à l'agent.
+
+**Pourquoi** :
+- **Chemin `by-id`** : Linux numérote `ttyUSB0`, `ttyUSB1` dans l'ordre de détection. Après un redémarrage, la passerelle pourrait ouvrir la clé Zigbee. Le chemin `by-id` suit la clé elle-même.
+- **L'automate comme traducteur** : il parle déjà au radiateur par Zigbee2MQTT. L'ingest garde une seule convention (`bt/<bâtiment>/<pièce>/<point>`, une valeur par topic) et n'a pas à connaître Zigbee. Comme l'automate est abonné à `bt/home/r1-chambre-03/+`, il reçoit ses propres publications : deux lignes dans `POINTS` suffisent pour remplir les objets BACnet.
+- **Noms à part** (`-radiateur`) : `power` et `energy` appartiennent déjà au PZEM. Les partager mélangerait deux appareils dans la même série.
+- **Énergie en Wh** : c'est déjà l'unité du point `energy` du PZEM.
+
+**Testé** le 24 décembre :
+- les 8 points Modbus arrivent sur le broker d'edge-01 ;
+- le NodOn passe de 1 402 W à 0 W en 10 secondes en restant en confort ;
+- l'API renvoie les 17 points de la chambre, tous à `perimee: false`.
+
+**Écarté** :
+- **`/dev/ttyUSB0`** : c'est aujourd'hui la clé Zigbee.
+- **Abonner l'ingest à `zigbee2mqtt/#`** : il devrait comprendre le format de chaque appareil Zigbee.
+- **Écrire les points du radiateur dans `chambre.ttl`** : ce fichier est généré depuis l'IFC, l'ajout disparaîtrait à la prochaine génération.
+
+**Conséquences** :
+- **Pour une consommation, utiliser le compteur, pas la puissance** : la puissance alterne entre 0 et environ 1 400 W, y compris en éco, et les messages n'arrivent pas à intervalle régulier. Une moyenne de `power-radiateur` serait donc trompeuse. La bonne méthode est `energy-radiateur` à la fin moins au début, avec une précision de 100 Wh (0,1 kWh, le pas du NodOn).
+- **`perimee` est moins fiable pour ces deux points** : Zigbee2MQTT republie le dernier état connu du module, par exemple après l'ordre envoyé toutes les 60 s par l'automate. Une valeur fraîche ne prouve donc pas à elle seule que le NodOn vient de mesurer. À surveiller plus tard avec la fonction `availability` de Zigbee2MQTT.
+- **L'historique de `power` et `energy` change de sens** : la lampe avant, le bureau depuis le 24 décembre. Le compteur `energy` du PZEM n'a pas été remis à zéro.
+- **`temperature-xymd02` est mesurée à côté des PC**, node-01 est à l'autre bout de la pièce : 1,8 °C d'écart constaté. La référence de la pièce reste `temperature`.
+- **`/dev` entier est monté dans la passerelle**, avec accès à tous les ports série USB (`c 188:* rmw`), donc aussi à la clé Zigbee. C'est le prix pour retrouver l'adaptateur s'il est débranché puis rebranché.
