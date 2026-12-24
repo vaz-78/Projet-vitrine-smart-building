@@ -69,7 +69,7 @@ services:
   automate-chambre:
     build: ./bacnet
     restart: unless-stopped
-    command: ["python", "appareil.py", "--instance", "103"]
+    command: ["python", "appareil.py", "--instance", "103", "--address", "192.168.1.93/24"]
     network_mode: host
     environment:
       MQTT_HOST: localhost
