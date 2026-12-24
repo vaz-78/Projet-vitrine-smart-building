@@ -59,7 +59,12 @@ DESCRIPTIONS_PIECES = {
         "chambre en éco. De 22 h 30 à 7 h, la chambre est considérée occupée, car le radar ne détecte "
         "pas une personne immobile au lit. Ce que tu fais appliquer est levé par l'automate après "
         "30 minutes d'absence hors de la nuit. Le point relay commande une charge USB de test sur "
-        "node-01 : il n'a rien à voir avec le radiateur."
+        "node-01 : il n'a rien à voir avec le radiateur. power-radiateur (W) et energy-radiateur (Wh, "
+        "compteur cumulé) mesurent le radiateur : il chauffe par impulsions, donc une puissance à 0 à un "
+        "instant ne veut pas dire qu'il est éteint ; pour sa consommation sur une période, fais la "
+        "différence d'energy-radiateur (précision 100 Wh). power et energy mesurent la prise du bureau "
+        "(PC, écran, mini PC), pas le radiateur. temperature-xymd02 est mesurée à côté des PC : la "
+        "référence de la pièce est temperature."
     ),
 }
 
@@ -126,7 +131,8 @@ OUTIL_HISTORIQUE = {
         "depuis quand une situation dure, si une valeur bouge encore (capteur figé) ou comment "
         "la pièce a réagi au chauffage. Points du bureau r0-bureau-01 : temperature, consigne, "
         "presence, chauffage, co2. Points de la chambre r1-chambre-03 : temperature, co2, humidity, "
-        "presence, relay, mode-radiateur."
+        "presence, relay, mode-radiateur, power-radiateur, energy-radiateur, temperature-xymd02, "
+        "humidity-xymd02, power, energy."
     ),       
     "input_schema": {
         "type": "object",

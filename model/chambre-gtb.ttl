@@ -5,7 +5,9 @@
 
 # Points de la GTB, ajoutés à la main (absents de l'IFC)
 home:node-01 brick:hasPoint home:r1-chambre-03.presence, home:r1-chambre-03.relay .
-home:radiateur-01 brick:hasPoint home:r1-chambre-03.mode-radiateur .
+home:radiateur-01 brick:hasPoint home:r1-chambre-03.mode-radiateur,
+        home:r1-chambre-03.power-radiateur,
+        home:r1-chambre-03.energy-radiateur .
 
 home:r1-chambre-03.presence a brick:Occupancy_Sensor ;
     ref:hasExternalReference home:r1-chambre-03.presence.bacnet,
@@ -45,4 +47,28 @@ home:r1-chambre-03.mode-radiateur.bacnet a ref:BACnetReference ;
 
 home:r1-chambre-03.mode-radiateur.timeseries a ref:TimeseriesReference ;
     ref:hasTimeseriesId "home/r1-chambre-03/mode-radiateur" ;
+    ref:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+home:r1-chambre-03.power-radiateur a brick:Active_Power_Sensor ;
+    ref:hasExternalReference home:r1-chambre-03.power-radiateur.bacnet,
+        home:r1-chambre-03.power-radiateur.timeseries .
+
+home:r1-chambre-03.power-radiateur.bacnet a ref:BACnetReference ;
+    bacnet:object-identifier "analog-input,13" ;
+    bacnet:objectOf home:automate-103 .
+
+home:r1-chambre-03.power-radiateur.timeseries a ref:TimeseriesReference ;
+    ref:hasTimeseriesId "home/r1-chambre-03/power-radiateur" ;
+    ref:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .
+
+home:r1-chambre-03.energy-radiateur a brick:Electric_Energy_Sensor ;
+    ref:hasExternalReference home:r1-chambre-03.energy-radiateur.bacnet,
+        home:r1-chambre-03.energy-radiateur.timeseries .
+
+home:r1-chambre-03.energy-radiateur.bacnet a ref:BACnetReference ;
+    bacnet:object-identifier "analog-input,14" ;
+    bacnet:objectOf home:automate-103 .
+
+home:r1-chambre-03.energy-radiateur.timeseries a ref:TimeseriesReference ;
+    ref:hasTimeseriesId "home/r1-chambre-03/energy-radiateur" ;
     ref:storedAt "postgresql://timescaledb:5432/building_twin/measurements" .

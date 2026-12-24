@@ -34,6 +34,8 @@ POINTS = [
     ("energy", 10, "watt-hours", "energie cumulee de la prise de mesure de la chambre 03 (PZEM-016)", 10),
     ("frequency", 11, "hertz", "frequence du reseau sur la prise de mesure de la chambre 03 (PZEM-016)", 0.1),
     ("power-factor", 12, "power-factor", "facteur de puissance de la prise de mesure de la chambre 03 (PZEM-016)", 0.01),
+    ("power-radiateur", 13, "watts", "puissance du radiateur de la chambre 03 (NodOn)", 5),
+    ("energy-radiateur", 14, "watt-hours", "energie cumulee du radiateur de la chambre 03 (NodOn)", 100),
     ]
 
 
