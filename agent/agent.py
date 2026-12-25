@@ -27,10 +27,12 @@ COMMANDES_AGENT = {
 NTFY = "https://ntfy.sh"
 TOPIC_PROPOSITION = os.environ["NTFY_TOPIC_AGENT"]          # nom long et aléatoire : quiconque le connaît peut répondre
 TOPIC_REPONSE = TOPIC_PROPOSITION + "-reponse"
+TOPIC_QUESTION = TOPIC_PROPOSITION + "-question"
 DELAI_REPONSE = 300                                   # secondes ; sans réponse = refus
 
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 ECART_MAX = 1.0
+AGE_MAX = 900      # secondes (15 min) sans mesure avant de dire qu'un capteur est muet
 client = anthropic.Anthropic()
 MAX_TOURS = 6
 
@@ -221,7 +223,8 @@ OUTIL_COMPARER = {
         "Compare la consommation du radiateur entre deux périodes, avec ce qui peut expliquer l'écart : "
         "Wh, Wh par heure, heures par mode, heures de présence, température intérieure. Tout est déjà "
         "calculé : cite ces chiffres, ne les recalcule pas. Si les durées diffèrent, compare les Wh par heure. "
-        "Précision du compteur : 100 Wh. heures_presence vient du radar, qui ne voit pas une personne endormie. "
+        "Précision du compteur : 100 Wh. Pour comparer la présence, utilise part_presence (0.41 = 41 % du temps), jamais heures_presence si les "
+        "durées diffèrent ; elle vient du radar, qui ne voit pas une personne endormie. "
         "Si heures_mode_connu est nettement inférieur à duree_h, il manque des mesures : dis-le. "
         "temperature_exterieure et ecart_dedans_dehors viennent d'une météo par internet, à environ 10 km près : plus l'écart est grand, "
         "plus la pièce perd de chaleur, et la conso attendue varie à peu près dans la même proportion. "
@@ -273,6 +276,14 @@ def verifier_regles(space_id):
     if mode == 1 and presence == 0 and not est_la_nuit(maintenant):
         alertes.append({"regle": "confort_piece_vide", "detail": f"mode {mode} (confort), présence {presence}, à {maintenant:%H:%M} heure de Paris"})
 
+    # Règle 4 : un ou plusieurs capteurs n'envoient plus rien
+    muets = []
+    for p in etat["points"]:
+        if p["age_s"] > AGE_MAX:                            
+            muets.append(p["point"])           
+    if muets:
+        alertes.append({"regle": "capteur_muet",
+                        "detail": f"aucune mesure depuis plus de {AGE_MAX // 60} min : {', '.join(muets)}"})   
     return alertes
 
 OUTIL_REGLES = {
@@ -283,7 +294,8 @@ OUTIL_REGLES = {
         "de 1 °C de la consigne) et chauffe_trop_chaud (chauffage allumé alors que la "
         "température dépasse la consigne de plus de 1 °C), pour les pièces qui ont une consigne ; "
         "confort_piece_vide (radiateur en confort alors que la pièce est vide, hors nuit 22 h 30 - 7 h), "
-        "pour les pièces à fil pilote. Les seuils sont fixés par "
+        "pour les pièces à fil pilote ; capteur_muet (un ou plusieurs points sans mesure depuis plus de 15 minutes). "
+        "Les seuils sont fixés par "
         "l'exploitant : à utiliser pour savoir si une situation est anormale, et citer "
         "ces résultats plutôt que juger soi-même."
         ),       
@@ -500,7 +512,7 @@ def demander_validation(texte):
     requests.post(f"{NTFY}/{TOPIC_PROPOSITION}", data=texte.encode("utf-8"),
                   headers={"Title": "Proposition de l'agent", "Actions": actions}, timeout=10)
     while time.time() - depuis < DELAI_REPONSE:
-        time.sleep(2)
+        time.sleep(6)          # ntfy limite à environ une requête toutes les 5 s
         reponse = requests.get(f"{NTFY}/{TOPIC_REPONSE}/json?poll=1&since={depuis}", timeout=10)
         for ligne in reponse.text.splitlines():       # une ligne JSON par message reçu
             message = json.loads(ligne)
@@ -631,15 +643,59 @@ def demander(question):
         if bloc.type == "text":
             return bloc.text
 
-ROUTINE = (f"Vérifie ces pièces : {', '.join(PIECES)}. État, règles, historique utile. "
-           "Ne propose un changement que si une règle, une mesure ou une demande le justifie, "
-           "rends la main si ton ordre ne sert plus. Sinon, dis simplement que tout est normal, pièce par pièce.")
+def envoyer(titre, texte):
+    """Envoie un message sur le téléphone. Titre sans accent."""
+    requests.post(f"{NTFY}/{TOPIC_PROPOSITION}", data=texte[:1500].encode("utf-8"),
+                  headers={"Title": titre}, timeout=10)
+
+def enqueter(piece, alerte):
+    """Demande au modèle la cause d'une alerte et envoie sa réponse sur le téléphone."""
+    reponse = demander(f"Alerte {alerte['regle']} dans {piece} : {alerte['detail']}. "
+                       "Cherche la cause probable, dis ce que tu as écarté et ce que tu ne peux pas savoir, "
+                       "puis ce que l'occupant doit faire. 5 lignes maximum, sans tableau.")
+    print(reponse, flush=True)
+    envoyer(f"Alerte {alerte['regle']}", reponse)
+
+def un_tour(connues):
+    """Vérifie les règles, enquête sur les nouvelles alertes, renvoie les alertes en cours."""
+    en_cours = []
+    for piece in PIECES:
+        for alerte in verifier_regles(piece):
+            cle = (piece, alerte["regle"])
+            en_cours.append(cle)
+            if cle not in connues:                # nouvelle alerte
+                enqueter(piece, alerte)
+    return en_cours
+
+def lire_questions(depuis):
+    """Renvoie les questions arrivées après depuis, et le nouveau repère pour la prochaine lecture."""
+    reponse = requests.get(f"{NTFY}/{TOPIC_QUESTION}/json?poll=1&since={depuis}", timeout=10)
+    reponse.raise_for_status()
+    questions = []
+    for ligne in reponse.text.splitlines():
+        message = json.loads(ligne)
+        if message["event"] == "message":
+            questions.append(message["message"])            # le texte du message
+            depuis = message["id"]           # on repartira après celui-ci
+    return questions, depuis
 
 def tourner():
-    """Vérifie les pièces de PIECES toutes les PERIODE_AGENT secondes, sans fin."""
+    """Répond aux questions toutes les 10 s, vérifie les règles toutes les PERIODE_AGENT s."""
+    connues = []
+    depuis = int(time.time())
+    prochain_tour = 0
     while True:
-        print(demander(ROUTINE), flush=True)
-        time.sleep(PERIODE_AGENT)
+        try:
+            questions, depuis = lire_questions(depuis)
+            for question in questions:
+                envoyer("Reponse de l'agent", demander(question))
+            if time.time() >= prochain_tour:
+                prochain_tour = time.time() + PERIODE_AGENT
+                connues = un_tour(connues)
+                print("alertes en cours :", connues, flush=True)
+        except (requests.RequestException, anthropic.APIError) as e:
+            print("tour impossible :", e, flush=True)
+        time.sleep(10)
 
 if __name__ == "__main__":
     tourner()
