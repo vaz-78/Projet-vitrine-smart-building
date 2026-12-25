@@ -80,7 +80,8 @@ SYSTEME = (
     "Les heures des outils sont en UTC : donne-les en heure de Paris "
     "(UTC+1 en hiver) et précise toujours le fuseau. Réponds en français, brièvement, avec les "
     "chiffres qui justifient ta conclusion. Si une donnée manque ou est périmée, dis-le au lieu de supposer. "
-    "Ne promets jamais d'action future : tu ne gardes aucune mémoire d'un appel à l'autre."
+    "Ne promets jamais d'action future : tu ne fais rien entre deux appels. Ta seule mémoire est le "
+    "journal : lis-le avant de proposer, et ne repropose pas ce qui a été refusé sans élément nouveau, que tu cites."
 )
 
 def est_la_nuit(heure):
@@ -246,19 +247,19 @@ def proposer_consigne(space_id, valeur, raison):
         return {"erreur": str(e)}
     print(f"\nPROPOSITION pour {space_id} : consigne à {valeur} °C. Raison : {raison}")
     reponse = demander_validation(f"{space_id} : consigne à {valeur} °C. Raison : {raison}")
+    appliquee = False
+    erreur = None
     if reponse == "o":
         decision = "acceptee"
         try:
             ecrire_consigne(valeur)
             appliquee = True
-            erreur = None
         except Exception as e:
-            appliquee = False
             erreur = str(e)
-    else:
+    elif reponse == "n":
         decision = "refusee"
-        appliquee = False
-        erreur= None
+    else:
+        decision = "delai"
     journaliser({"type": "proposition", "appliquee": appliquee, "erreur": erreur, "space_id": space_id, "valeur": valeur,
                  "raison": raison, "decision": decision})
     return {"decision": decision, "appliquee": appliquee, "erreur" : erreur}
@@ -272,19 +273,19 @@ def proposer_mode(space_id, mode, raison):
         return {"erreur": str(e)}
     print(f"\nPROPOSITION pour {space_id} : mode {mode}. Raison : {raison}")
     reponse = demander_validation(f"{space_id} : mode {mode}. Raison : {raison}")
+    appliquee = False
+    erreur = None
     if reponse == "o":
         decision = "acceptee"
         try:
             ecrire_mode(mode)
             appliquee = True
-            erreur = None
         except Exception as e:
-            appliquee = False
             erreur = str(e)
-    else:
+    elif reponse == "n":
         decision = "refusee"
-        appliquee = False
-        erreur= None
+    else:
+        decision = "delai"
     journaliser({"type": "proposition", "appliquee": appliquee, "erreur": erreur, "space_id": space_id, "mode": mode,
                  "raison": raison, "decision": decision})
     return {"decision": decision, "appliquee": appliquee, "erreur" : erreur}
@@ -406,7 +407,7 @@ OUTIL_RENDRE = {
 }
 
 def demander_validation(texte):
-    """Envoie la proposition au téléphone, attend Accepter/Refuser, renvoie 'o' ou 'n'."""
+    """Envoie la proposition au téléphone, attend Accepter/Refuser, renvoie 'o', 'n' ou 'delai' (pas de réponse)."""
     depuis = int(time.time())
     actions = (f"http, Accepter, {NTFY}/{TOPIC_REPONSE}, body=o, clear=true; "
                f"http, Refuser, {NTFY}/{TOPIC_REPONSE}, body=n, clear=true")
@@ -419,21 +420,63 @@ def demander_validation(texte):
             message = json.loads(ligne)
             if message["event"] == "message":
                 return message["message"]                   # le texte du message : "o" ou "n"
-    return "n"
+    return "delai"
 
 
 def lire_journal(jours):
-    """Renvoie la liste des entrées du journal des derniers jours."""
+    """Renvoie la liste des entrées du journal des derniers jours (vide si pas de journal)."""
     limite = datetime.now(timezone.utc) - timedelta(days=jours)
     entrees = []
-    with open(JOURNAL, "r", encoding="utf-8") as f:
-        for ligne in f:
-            entree = json.loads(ligne)                          
-            quand = datetime.fromisoformat(entree["ts"])
-            if quand >= limite:
-                entree.append(entree)
+    try:
+        with open(JOURNAL, "r", encoding="utf-8") as f:
+            for ligne in f:
+                entree = json.loads(ligne)
+                quand = datetime.fromisoformat(entree["ts"])
+                if quand >= limite:
+                    entrees.append(entree)      # la boîte (avec s), pas le ticket
+    except FileNotFoundError:
+        return []                               # rien ne s'est passé : liste vide
     return entrees
 
+OUTIL_JOURNAL = {
+    "name": "lire_journal",
+    "description": (
+        "Lit ton journal des derniers jours : tes propositions avec leur raison et la décision de "
+        "l'exploitant (acceptee, refusee, ou delai : pas de réponse à temps, ce n'est pas un refus), si l'ordre a été appliqué, et les fois où tu as rendu la main. "
+        "À lire avant de proposer quoi que ce soit, ou pour expliquer une action passée. Heures en UTC. "
+        "Liste vide = rien n'a été noté. Le journal ne dit pas quand l'automate lève ton ordre : "
+        "vérifie le mode actuel avec lire_etat."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "jours": {"type": "integer", "description": "Nombre de jours à relire, par exemple 2."},
+        },
+        "required": ["jours"],
+    },
+}
+
+def ajouter_note(texte):
+    """Note dans le journal une information donnée par l'occupant."""
+    journaliser({"type": "note", "texte": texte})
+    return {"notee": True}
+
+OUTIL_NOTE = {
+    "name": "ajouter_note",
+    "description": (
+        "Note dans le journal une information donnée par l'occupant, qu'aucun capteur ne peut connaître "
+        "et qui peut expliquer une mesure plus tard : aération, invité, absence, travaux, nouvel appareil. "
+        "Garde ses mots et précise la date et l'heure du fait si elles sont connues. "
+        "N'y mets jamais tes propres conclusions."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "texte": {"type": "string", "description": "L'information, en une phrase."},
+        },
+        "required": ["texte"],
+    },
+}
 
 def executer_outil(nom, parametres):
     """Exécute l'outil demandé par le modèle, renvoie le résultat en texte JSON."""
@@ -449,6 +492,10 @@ def executer_outil(nom, parametres):
         resultat = proposer_mode(parametres["space_id"], parametres["mode"], parametres["raison"])
     elif nom == "rendre_la_main":
         resultat = rendre_la_main(parametres["space_id"], parametres["raison"])
+    elif nom == "lire_journal":
+        resultat = lire_journal(parametres["jours"])
+    elif nom == "ajouter_note":
+        resultat = ajouter_note(parametres["texte"])
     else:
         resultat = {"erreur": f"outil inconnu : {nom}"}
     return json.dumps(resultat, ensure_ascii=False)
@@ -458,13 +505,15 @@ def executer_outil(nom, parametres):
 
 def demander(question):
     """Pose une question au modèle, exécute les outils qu'il demande, renvoie sa réponse finale."""
-    messages = [{"role": "user", "content": question}]
+    maintenant = datetime.now(ZoneInfo("Europe/Paris"))
+    messages = [{"role": "user", "content": f"[{maintenant:%A %d/%m/%Y %H:%M}, heure de Paris] {question}"}]
     for tour in range(MAX_TOURS):
         reponse = client.messages.create(
             system=SYSTEME,
             model=MODELE,
             max_tokens=16000,
-            tools=[OUTIL_LIRE_ETAT, OUTIL_HISTORIQUE, OUTIL_REGLES, OUTIL_PROPOSER_VALEUR, OUTIL_RENDRE, OUTIL_PROPOSER_MODE],
+            tools=[OUTIL_LIRE_ETAT, OUTIL_HISTORIQUE, OUTIL_REGLES, OUTIL_PROPOSER_VALEUR, 
+            OUTIL_RENDRE, OUTIL_PROPOSER_MODE, OUTIL_JOURNAL, OUTIL_NOTE],
             messages=messages,
         )
         print("stop_reason :", reponse.stop_reason)
