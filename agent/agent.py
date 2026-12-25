@@ -12,6 +12,12 @@ from datetime import datetime, timedelta, timezone, time as horaire
 from zoneinfo import ZoneInfo
 
 MODELE = os.environ.get("MODELE", "claude-sonnet-5-5")
+PRIX = {                              # dollars par million de tokens : (entrée, sortie)
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5-5": (2, 10),
+    "claude-sonnet-5-6": (2, 10),
+    "claude-opus-5-5": (4, 20),
+}
 AUTOMATE_BUREAU = os.environ.get("AUTOMATE_BUREAU", "127.0.0.1:47808")
 BACNET_LOCAL = os.environ.get("BACNET_LOCAL", "127.0.0.1/8:47809")
 JOURNAL = os.environ.get("JOURNAL", "journal.jsonl")
@@ -635,12 +641,17 @@ def executer_outil(nom, parametres):
     return json.dumps(resultat, ensure_ascii=False)
 
 
-
+def cout(usage):
+    """Renvoie le prix en dollars d'un appel au modèle."""
+    prix_entree, prix_sortie = PRIX[MODELE]
+    return (usage.input_tokens * prix_entree + usage.output_tokens * prix_sortie) / 1_000_000
 
 def demander(question):
     """Pose une question au modèle, exécute les outils qu'il demande, renvoie sa réponse finale."""
     maintenant = datetime.now(ZoneInfo("Europe/Paris"))
     messages = [{"role": "user", "content": f"[{maintenant:%A %d/%m/%Y %H:%M}, heure de Paris] {question}"}]
+    
+    total = 0                                       # le ticket est vide
     for tour in range(MAX_TOURS):
         reponse = client.messages.create(
             system=SYSTEME,
@@ -650,6 +661,7 @@ def demander(question):
             OUTIL_RENDRE, OUTIL_PROPOSER_MODE, OUTIL_JOURNAL, OUTIL_NOTE, OUTIL_COMPARER, OUTIL_BILAN],
             messages=messages,
         )
+        total = total + cout(reponse.usage)         # on ajoute le prix de cet appel
         print("stop_reason :", reponse.stop_reason)
         if reponse.stop_reason != "tool_use":
             break
@@ -669,12 +681,14 @@ def demander(question):
                     "content": texte,
                 })
         messages.append({"role": "user", "content": resultats})
+    print("coût :", MODELE, round(total, 5), "$", flush=True)
     if reponse.stop_reason == "tool_use":
         journaliser({"type": "limite_tours", "question": question})
         return "Limite de tours atteinte : je m'arrête sans conclure."
     for bloc in reponse.content:
         if bloc.type == "text":
             return bloc.text
+
 
 def envoyer(titre, texte):
     """Envoie un message sur le téléphone. Titre sans accent."""
