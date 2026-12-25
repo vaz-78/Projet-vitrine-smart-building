@@ -155,6 +155,54 @@ OUTIL_HISTORIQUE = {
     },
 }
 
+def heure_paris(texte):
+    """Reçoit '2026-12-24T18:00' (heure de Paris), renvoie la même heure avec son fuseau."""
+    moment = datetime.fromisoformat(texte)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=ZoneInfo("Europe/Paris"))
+    return moment.isoformat()
+
+def lire_bilan(space_id, debut, fin):
+    """Renvoie le bilan d'une période : le JSON de GET /spaces/{space_id}/bilan."""
+    reponse = requests.get(f"{API_URL}/spaces/{space_id}/bilan",
+        params={"debut": heure_paris(debut), "fin": heure_paris(fin)}, timeout=10)
+    reponse.raise_for_status()
+    return reponse.json()
+
+def comparer_conso(space_id, debut_a, fin_a, debut_b, fin_b):
+    """Renvoie les bilans des deux périodes et l'écart de conso par heure (A moins B)."""
+    a = lire_bilan(space_id, debut_a, fin_a)
+    b = lire_bilan(space_id, debut_b, fin_b)
+    if a["conso_wh_par_heure"] is None or b["conso_wh_par_heure"] is None:
+        ecart = None
+    else:
+        ecart = a["conso_wh_par_heure"] - b["conso_wh_par_heure"]
+    return {"periode_a": a, "periode_b": b, "ecart_wh_par_heure": ecart}
+
+OUTIL_COMPARER = {
+    "name": "comparer_conso",
+    "description": (
+        "Compare la consommation du radiateur entre deux périodes, avec ce qui peut expliquer l'écart : "
+        "Wh, Wh par heure, heures par mode, heures de présence, température intérieure. Tout est déjà "
+        "calculé : cite ces chiffres, ne les recalcule pas. Si les durées diffèrent, compare les Wh par heure. "
+        "Précision du compteur : 100 Wh. heures_presence vient du radar, qui ne voit pas une personne endormie. "
+        "Si heures_mode_connu est nettement inférieur à duree_h, il manque des mesures : dis-le. "
+        "Le réglage du bouton du radiateur et la température extérieure ne sont pas mesurés. "
+        "Uniquement pour la chambre r1-chambre-03."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "space_id": {"type": "string", "description": "Identifiant de la pièce, par exemple r1-chambre-03."},
+            "debut_a": {"type": "string", "description": "Début de la période A, heure de Paris, format 2026-12-24T18:00."},
+            "fin_a": {"type": "string", "description": "Fin de la période A, même format."},
+            "debut_b": {"type": "string", "description": "Début de la période B, même format."},
+            "fin_b": {"type": "string", "description": "Fin de la période B, même format."},
+        },
+        "required": ["space_id", "debut_a", "fin_a", "debut_b", "fin_b"],
+    },
+}
+
 def valeur(etat, nom_point):
     """Renvoie la valeur du point nom_point dans l'état d'une pièce, ou None s'il manque."""
     for p in etat["points"]:
@@ -496,6 +544,9 @@ def executer_outil(nom, parametres):
         resultat = lire_journal(parametres["jours"])
     elif nom == "ajouter_note":
         resultat = ajouter_note(parametres["texte"])
+    elif nom == "comparer_conso":
+        resultat = comparer_conso(parametres["space_id"], parametres["debut_a"], parametres["fin_a"],
+                                  parametres["debut_b"], parametres["fin_b"])
     else:
         resultat = {"erreur": f"outil inconnu : {nom}"}
     return json.dumps(resultat, ensure_ascii=False)
@@ -513,7 +564,7 @@ def demander(question):
             model=MODELE,
             max_tokens=16000,
             tools=[OUTIL_LIRE_ETAT, OUTIL_HISTORIQUE, OUTIL_REGLES, OUTIL_PROPOSER_VALEUR, 
-            OUTIL_RENDRE, OUTIL_PROPOSER_MODE, OUTIL_JOURNAL, OUTIL_NOTE],
+            OUTIL_RENDRE, OUTIL_PROPOSER_MODE, OUTIL_JOURNAL, OUTIL_NOTE, OUTIL_COMPARER],
             messages=messages,
         )
         print("stop_reason :", reponse.stop_reason)
@@ -524,10 +575,14 @@ def demander(question):
         for bloc in reponse.content:
             if bloc.type == "tool_use":
                 print("outil demandé :", bloc.name, bloc.input)
-                texte = executer_outil(bloc.name, bloc.input)
+                try:
+                    texte = executer_outil(bloc.name, bloc.input)
+                except Exception as e:
+                    print("erreur de l'outil :", bloc.name, repr(e))
+                    texte = json.dumps({"erreur": str(e)}, ensure_ascii=False)
                 resultats.append({
                     "type": "tool_result",
-                    "tool_use_id": bloc.id,     # relie ce résultat à la demande
+                    "tool_use_id": bloc.id,     
                     "content": texte,
                 })
         messages.append({"role": "user", "content": resultats})
