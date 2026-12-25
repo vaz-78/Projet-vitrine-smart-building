@@ -423,15 +423,18 @@ def demander_validation(texte):
 
 
 def lire_journal(jours):
-    """Renvoie la liste des entrées du journal des derniers jours."""
+    """Renvoie la liste des entrées du journal des derniers jours (vide si pas de journal)."""
     limite = datetime.now(timezone.utc) - timedelta(days=jours)
     entrees = []
-    with open(JOURNAL, "r", encoding="utf-8") as f:
-        for ligne in f:
-            entree = json.loads(ligne)                          
-            quand = datetime.fromisoformat(entree["ts"])
-            if quand >= limite:
-                entree.append(entree)
+    try:
+        with open(JOURNAL, "r", encoding="utf-8") as f:
+            for ligne in f:
+                entree = json.loads(ligne)
+                quand = datetime.fromisoformat(entree["ts"])
+                if quand >= limite:
+                    entrees.append(entree)      # la boîte (avec s), pas le ticket
+    except FileNotFoundError:
+        return []                               # rien ne s'est passé : liste vide
     return entrees
 
 
