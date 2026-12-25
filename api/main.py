@@ -85,6 +85,12 @@ SQL_TEMPERATURE = (
     "WHERE space = $1 AND point = 'temperature' AND ts >= $2 AND ts < $3"
 )
 
+SQL_CO2 = (
+    "SELECT first(value, ts) AS debut, last(value, ts) AS fin "
+    "FROM measurements "
+    "WHERE space = $1 AND point = 'co2' AND ts >= $2 AND ts < $3"
+)
+
 @asynccontextmanager
 async def lifespan(app):
     app.state.pool = await asyncpg.create_pool(
@@ -181,6 +187,7 @@ async def lire_bilan(space_id: str, debut: datetime, fin: datetime):
         presence = await heures_par_valeur(conn, space_id, "presence", debut, fin)                          # la même chose, pour la présence
         temp = await conn.fetchrow(SQL_TEMPERATURE, space_id, debut, fin)
         ligne = await conn.fetchrow(SQL_CONSO, space_id, debut, fin)
+        co2 = await conn.fetchrow(SQL_CO2, space_id, debut, fin)
     duree_h = (fin - debut).total_seconds() / 3600
     conso = ligne["conso_wh"]
     if conso is None:            
@@ -203,6 +210,8 @@ async def lire_bilan(space_id: str, debut: datetime, fin: datetime):
         "temperature_mini": temp["mini"],
         "temperature_maxi": temp["maxi"],
         "part_presence": presence.get(1, 0) / duree_h,
+        "co2_debut" : co2["debut"]
+        "co2_fin" : co2["fin"]
     }
 
 

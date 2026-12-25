@@ -223,7 +223,7 @@ OUTIL_BILAN = {
     "name": "bilan_periode",
     "description": (
         "Donne la consommation du radiateur sur UNE période (conso_wh), avec les heures par mode, la présence, "
-        "la température intérieure et extérieure. À utiliser pour « combien a consommé le radiateur depuis... », "
+        "la température intérieure et extérieure, et le CO2 au début et à la fin (co2_debut, co2_fin). À utiliser pour « combien a consommé le radiateur depuis... », "
         "jamais lire_historique, dont les moyennes par quart d'heure faussent le compteur. "
         "Pour comparer deux périodes, utilise comparer_conso. Précision du compteur : 100 Wh. "
         "Uniquement pour la chambre r1-chambre-03."
@@ -262,6 +262,9 @@ OUTIL_COMPARER = {
         "Si heures_mode_connu est nettement inférieur à duree_h, il manque des mesures : dis-le. "
         "temperature_exterieure et ecart_dedans_dehors viennent d'une météo par internet, à environ 10 km près : plus l'écart est grand, "
         "plus la pièce perd de chaleur, et la conso attendue varie à peu près dans la même proportion. "
+        "co2_debut et co2_fin (ppm) sont la première et la dernière mesure de CO2 de la période : occupée et fermée, "
+        "une pièce voit son CO2 monter ou se stabiliser ; s'il baisse nettement alors que la présence reste élevée, "
+        "de l'air a été renouvelé (fenêtre ou porte, les capteurs ne permettent pas de les distinguer). "
         "Le réglage du bouton du radiateur n'est pas mesuré. "
         "Uniquement pour la chambre r1-chambre-03."
     ),
