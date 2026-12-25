@@ -73,6 +73,18 @@ SQL_CONSO = (
     "WHERE space = $1 AND point = 'energy-radiateur' AND ts >= $2 AND ts < $3"
 )
 
+SQL_MINUTES = (
+    "SELECT value, count(DISTINCT time_bucket('1 minute', ts)) AS minutes "
+    "FROM measurements "
+    "WHERE space = $1 AND point = $2 AND ts >= $3 AND ts < $4 "
+    "GROUP BY value"
+)
+SQL_TEMPERATURE = (
+    "SELECT avg(value) AS moyenne, min(value) AS mini, max(value) AS maxi "
+    "FROM measurements "
+    "WHERE space = $1 AND point = 'temperature' AND ts >= $2 AND ts < $3"
+)
+
 @asynccontextmanager
 async def lifespan(app):
     app.state.pool = await asyncpg.create_pool(
@@ -152,10 +164,22 @@ async def lire_historique(space_id: str, point: str, heures: int = 6):
         })
     return {"space_id": space_id, "point": point, "heures": heures, "mesures": mesures}
 
+
+async def heures_par_valeur(conn, space_id, point, debut, fin):
+    """Renvoie un dict {valeur: heures}, par exemple {2: 6.0} si 6 h en éco."""
+    lignes = await conn.fetch(SQL_MINUTES, space_id, point, debut, fin)
+    heures = {}
+    for ligne in lignes:
+        heures[int(ligne["value"])] = ligne["minutes"] / 60
+    return heures
+
 @app.get("/spaces/{space_id}/bilan")
 async def lire_bilan(space_id: str, debut: datetime, fin: datetime):
     """Renvoie la consommation du radiateur entre debut et fin."""
     async with app.state.pool.acquire() as conn:
+        modes = await heures_par_valeur(conn, space_id, "mode-radiateur", debut, fin)
+        presence = await heures_par_valeur(conn, space_id, "presence", debut, fin)                          # la même chose, pour la présence
+        temp = await conn.fetchrow(SQL_TEMPERATURE, space_id, debut, fin)
         ligne = await conn.fetchrow(SQL_CONSO, space_id, debut, fin)
     duree_h = (fin - debut).total_seconds() / 3600
     conso = ligne["conso_wh"]
@@ -170,4 +194,14 @@ async def lire_bilan(space_id: str, debut: datetime, fin: datetime):
         "conso_wh_par_heure": par_heure,
         "premiere": ligne["premiere"],
         "derniere": ligne["derniere"],
+        "heures_confort": modes.get(1, 0),
+        "heures_eco": modes.get(2, 0),
+        "heures_hors_gel": modes.get(3, 0),
+        "heures_mode_connu": sum(modes.values()),
+        "heures_presence": presence.get(1, 0),
+        "temperature_moyenne": temp["moyenne"],
+        "temperature_mini": temp["mini"],
+        "temperature_maxi": temp["maxi"],
     }
+
+
