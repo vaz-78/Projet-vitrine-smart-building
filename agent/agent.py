@@ -8,7 +8,7 @@ from bacpypes3.app import Application
 from bacpypes3.argparse import SimpleArgumentParser
 from bacpypes3.apdu import ErrorRejectAbortNack
 from bacpypes3.primitivedata import Null
-from datetime import datetime, timezone, time as horaire
+from datetime import datetime, timedelta, timezone, time as horaire
 from zoneinfo import ZoneInfo
 
 MODELE = os.environ.get("MODELE", "claude-opus-5-5")
@@ -420,6 +420,19 @@ def demander_validation(texte):
             if message["event"] == "message":
                 return message["message"]                   # le texte du message : "o" ou "n"
     return "n"
+
+
+def lire_journal(jours):
+    """Renvoie la liste des entrées du journal des derniers jours."""
+    limite = datetime.now(timezone.utc) - timedelta(days=jours)
+    entrees = []
+    with open(JOURNAL, "r", encoding="utf-8") as f:
+        for ligne in f:
+            entree = json.loads(ligne)                          
+            quand = datetime.fromisoformat(entree["ts"])
+            if quand >= limite:
+                entree.append(entree)
+    return entrees
 
 
 def executer_outil(nom, parametres):
