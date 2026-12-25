@@ -109,6 +109,7 @@ OUTIL_LIRE_ETAT = {
         "properties": {
             "space_id": {
                 "type": "string",
+                "enum": PIECES,
                 "description": "Identifiant de la pièce, au format étage-type-numéro, par exemple r0-bureau-01 (bureau du rez-de-chaussée) ou r1-chambre-03."
             },
         },
@@ -142,6 +143,7 @@ OUTIL_HISTORIQUE = {
         "properties": {
             "space_id": {
                 "type": "string",
+                "enum": PIECES,
                 "description": "Identifiant de la pièce, au format étage-type-numéro, par exemple r0-bureau-01 (bureau du rez-de-chaussée) ou r1-chambre-03."
             },
             "point" : {
@@ -234,7 +236,7 @@ OUTIL_COMPARER = {
     "input_schema": {
         "type": "object",
         "properties": {
-            "space_id": {"type": "string", "description": "Identifiant de la pièce, par exemple r1-chambre-03."},
+            "space_id": {"type": "string", "enum": PIECES, "description": "Identifiant de la pièce, par exemple r1-chambre-03."},
             "debut_a": {"type": "string", "description": "Début de la période A, heure de Paris, format 2026-12-24T18:00."},
             "fin_a": {"type": "string", "description": "Fin de la période A, même format."},
             "debut_b": {"type": "string", "description": "Début de la période B, même format."},
@@ -304,6 +306,7 @@ OUTIL_REGLES = {
         "properties": {
             "space_id": {
                 "type": "string",
+                "enum": PIECES,
                 "description": "Identifiant de la pièce, au format étage-type-numéro, par exemple r0-bureau-01 (bureau du rez-de-chaussée) ou r1-chambre-03."
             },
         },
@@ -404,6 +407,7 @@ OUTIL_PROPOSER_MODE = {
         "properties": {
             "space_id": {
                 "type": "string",
+                "enum": PIECES,
                 "description": "Identifiant de la pièce, au format étage-type-numéro, par exemple r0-bureau-01 (bureau du rez-de-chaussée) ou r1-chambre-03."
             },
             "mode" : {
@@ -434,6 +438,7 @@ OUTIL_PROPOSER_VALEUR = {
         "properties": {
             "space_id": {
                 "type": "string",
+                "enum": PIECES,
                 "description": "Identifiant de la pièce, au format étage-type-numéro, par exemple r0-bureau-01 (bureau du rez-de-chaussée) ou r1-chambre-03."
             },
             "valeur" : {
@@ -497,7 +502,7 @@ OUTIL_RENDRE = {
     "input_schema": {
         "type": "object",
         "properties": {
-            "space_id": {"type": "string", "description": "Identifiant de la pièce, par exemple r0-bureau-01."},
+            "space_id": {"type": "string", "enum": PIECES, "description": "Identifiant de la pièce, par exemple r0-bureau-01."},
             "raison": {"type": "string", "description": "Pourquoi tu rends la main, avec les mesures qui le justifient."},
         },
         "required": ["space_id", "raison"],
@@ -645,8 +650,9 @@ def demander(question):
 
 def envoyer(titre, texte):
     """Envoie un message sur le téléphone. Titre sans accent."""
-    requests.post(f"{NTFY}/{TOPIC_PROPOSITION}", data=texte[:1500].encode("utf-8"),
-                  headers={"Title": titre}, timeout=10)
+    reponse = requests.post(f"{NTFY}/{TOPIC_PROPOSITION}", data=texte[:1500].encode("utf-8"),
+                            headers={"Title": titre}, timeout=10)
+    reponse.raise_for_status()          # sinon un envoi refusé passerait inaperçu
 
 def enqueter(piece, alerte):
     """Demande au modèle la cause d'une alerte et envoie sa réponse sur le téléphone."""
@@ -688,7 +694,10 @@ def tourner():
         try:
             questions, depuis = lire_questions(depuis)
             for question in questions:
-                envoyer("Reponse de l'agent", demander(question))
+                print("question :", question, flush=True)
+                texte = demander(question) or "Je n'ai pas réussi à formuler une réponse."
+                print("réponse :", texte, flush=True)
+                envoyer("Reponse de l'agent", texte)
             if time.time() >= prochain_tour:
                 prochain_tour = time.time() + PERIODE_AGENT
                 connues = un_tour(connues)
