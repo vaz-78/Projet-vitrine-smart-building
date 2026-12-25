@@ -207,6 +207,32 @@ def ajouter_meteo(bilan, debut, fin):
         bilan["ecart_dedans_dehors"] = bilan["temperature_moyenne"] - dehors["moyenne"]
 
 
+def bilan_periode(space_id, debut, fin):
+    """Renvoie le bilan d'une seule période, météo comprise."""
+    bilan = lire_bilan(space_id, debut, fin)
+    ajouter_meteo(bilan, debut, fin)
+    return bilan
+
+OUTIL_BILAN = {
+    "name": "bilan_periode",
+    "description": (
+        "Donne la consommation du radiateur sur UNE période (conso_wh), avec les heures par mode, la présence, "
+        "la température intérieure et extérieure. À utiliser pour « combien a consommé le radiateur depuis... », "
+        "jamais lire_historique, dont les moyennes par quart d'heure faussent le compteur. "
+        "Pour comparer deux périodes, utilise comparer_conso. Précision du compteur : 100 Wh. "
+        "Uniquement pour la chambre r1-chambre-03."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "space_id": {"type": "string", "enum": PIECES, "description": "Identifiant de la pièce, par exemple r1-chambre-03."},
+            "debut": {"type": "string", "description": "Début, heure de Paris, format 2026-12-24T18:00."},
+            "fin": {"type": "string", "description": "Fin, même format. Pour « jusqu'à maintenant », l'heure actuelle."},
+        },
+        "required": ["space_id", "debut", "fin"],
+    },
+}
+
 def comparer_conso(space_id, debut_a, fin_a, debut_b, fin_b):
     """Renvoie les bilans des deux périodes et l'écart de conso par heure (A moins B)."""
     a = lire_bilan(space_id, debut_a, fin_a)
@@ -599,6 +625,8 @@ def executer_outil(nom, parametres):
         resultat = lire_journal(parametres["jours"])
     elif nom == "ajouter_note":
         resultat = ajouter_note(parametres["texte"])
+    elif nom == "bilan_periode":
+        resultat = bilan_periode(parametres["space_id"], parametres["debut"], parametres["fin"])
     elif nom == "comparer_conso":
         resultat = comparer_conso(parametres["space_id"], parametres["debut_a"], parametres["fin_a"],
                                   parametres["debut_b"], parametres["fin_b"])
@@ -619,7 +647,7 @@ def demander(question):
             model=MODELE,
             max_tokens=16000,
             tools=[OUTIL_LIRE_ETAT, OUTIL_HISTORIQUE, OUTIL_REGLES, OUTIL_PROPOSER_VALEUR, 
-            OUTIL_RENDRE, OUTIL_PROPOSER_MODE, OUTIL_JOURNAL, OUTIL_NOTE, OUTIL_COMPARER],
+            OUTIL_RENDRE, OUTIL_PROPOSER_MODE, OUTIL_JOURNAL, OUTIL_NOTE, OUTIL_COMPARER, OUTIL_BILAN],
             messages=messages,
         )
         print("stop_reason :", reponse.stop_reason)
