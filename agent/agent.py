@@ -11,7 +11,7 @@ from bacpypes3.primitivedata import Null
 from datetime import datetime, timedelta, timezone, time as horaire
 from zoneinfo import ZoneInfo
 
-MODELE = os.environ.get("MODELE", "claude-opus-5-5")
+MODELE = os.environ.get("MODELE", "claude-sonnet-5-5")
 AUTOMATE_BUREAU = os.environ.get("AUTOMATE_BUREAU", "127.0.0.1:47808")
 BACNET_LOCAL = os.environ.get("BACNET_LOCAL", "127.0.0.1/8:47809")
 JOURNAL = os.environ.get("JOURNAL", "journal.jsonl")
@@ -169,10 +169,46 @@ def lire_bilan(space_id, debut, fin):
     reponse.raise_for_status()
     return reponse.json()
 
+def temperature_exterieure(debut, fin):
+    """Renvoie la température extérieure moyenne, mini et maxi entre debut et fin (heure de Paris)."""
+    reponse = requests.get("https://api.open-meteo.com/v1/forecast", params={
+        "latitude": os.environ["METEO_LAT"],
+        "longitude": os.environ["METEO_LON"],
+        "hourly": "temperature_2m",
+        "start_hour": debut[:13] + ":00",      # garde '2026-12-24T18', à l'heure pile
+        "end_hour": fin[:13] + ":00",
+        "timezone": "Europe/Paris",
+    }, timeout=10)
+    reponse.raise_for_status()
+    donnees = reponse.json()
+    valeurs = donnees["hourly"]["temperature_2m"]
+    return {
+        "moyenne": sum(valeurs) / len(valeurs),
+        "mini": min(valeurs),
+        "maxi": max(valeurs),
+    }
+
+def ajouter_meteo(bilan, debut, fin):
+    """Ajoute au bilan la température extérieure et l'écart dedans / dehors. Ne renvoie rien."""
+    try:
+        dehors = temperature_exterieure(debut, fin)
+    except requests.RequestException:            # internet coupé, site en panne...
+        bilan["temperature_exterieure"] = None
+        bilan["ecart_dedans_dehors"] = None
+        return
+    bilan["temperature_exterieure"] = dehors["moyenne"]
+    if bilan["temperature_moyenne"] is None:
+        bilan["ecart_dedans_dehors"] = None
+    else:
+        bilan["ecart_dedans_dehors"] = bilan["temperature_moyenne"] - dehors["moyenne"]
+
+
 def comparer_conso(space_id, debut_a, fin_a, debut_b, fin_b):
     """Renvoie les bilans des deux périodes et l'écart de conso par heure (A moins B)."""
     a = lire_bilan(space_id, debut_a, fin_a)
     b = lire_bilan(space_id, debut_b, fin_b)
+    ajouter_meteo(a, debut_a, fin_a)
+    ajouter_meteo(b, debut_b, fin_b)
     if a["conso_wh_par_heure"] is None or b["conso_wh_par_heure"] is None:
         ecart = None
     else:
@@ -187,7 +223,9 @@ OUTIL_COMPARER = {
         "calculé : cite ces chiffres, ne les recalcule pas. Si les durées diffèrent, compare les Wh par heure. "
         "Précision du compteur : 100 Wh. heures_presence vient du radar, qui ne voit pas une personne endormie. "
         "Si heures_mode_connu est nettement inférieur à duree_h, il manque des mesures : dis-le. "
-        "Le réglage du bouton du radiateur et la température extérieure ne sont pas mesurés. "
+        "temperature_exterieure et ecart_dedans_dehors viennent d'une météo par internet, à environ 10 km près : plus l'écart est grand, "
+        "plus la pièce perd de chaleur, et la conso attendue varie à peu près dans la même proportion. "
+        "Le réglage du bouton du radiateur n'est pas mesuré. "
         "Uniquement pour la chambre r1-chambre-03."
     ),
     "input_schema": {

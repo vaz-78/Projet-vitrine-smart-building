@@ -202,6 +202,7 @@ async def lire_bilan(space_id: str, debut: datetime, fin: datetime):
         "temperature_moyenne": temp["moyenne"],
         "temperature_mini": temp["mini"],
         "temperature_maxi": temp["maxi"],
+        "part_presence": presence.get(1, 0) / duree_h,
     }
 
 

@@ -104,6 +104,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       NTFY_TOPIC_AGENT: ${NTFY_TOPIC}
       PIECES: r1-chambre-03
+      METEO_LAT: ${METEO_LAT}
+      METEO_LON: ${METEO_LON}
       PYTHONUNBUFFERED: "1"
     volumes:
       - agent-journal:/data
