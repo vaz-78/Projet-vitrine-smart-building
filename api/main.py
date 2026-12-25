@@ -67,6 +67,11 @@ SQL_HISTORIQUE = (
     "GROUP BY debut ORDER BY debut"
 )
 
+SQL_CONSO = (
+    "SELECT max(value) - min(value) AS conso_wh, min(ts) AS premiere, max(ts) AS derniere "
+    "FROM measurements "
+    "WHERE space = $1 AND point = 'energy-radiateur' AND ts >= $2 AND ts < $3"
+)
 
 @asynccontextmanager
 async def lifespan(app):
@@ -146,3 +151,23 @@ async def lire_historique(space_id: str, point: str, heures: int = 6):
             "maxi": ligne["maxi"],
         })
     return {"space_id": space_id, "point": point, "heures": heures, "mesures": mesures}
+
+@app.get("/spaces/{space_id}/bilan")
+async def lire_bilan(space_id: str, debut: datetime, fin: datetime):
+    """Renvoie la consommation du radiateur entre debut et fin."""
+    async with app.state.pool.acquire() as conn:
+        ligne = await conn.fetchrow(SQL_CONSO, space_id, debut, fin)
+    duree_h = (fin - debut).total_seconds() / 3600
+    conso = ligne["conso_wh"]
+    if conso is None:            
+        par_heure = None
+    else:
+        par_heure = conso / duree_h        
+    return {
+        "space_id": space_id,
+        "duree_h": duree_h,
+        "conso_wh": conso,
+        "conso_wh_par_heure": par_heure,
+        "premiere": ligne["premiere"],
+        "derniere": ligne["derniere"],
+    }
