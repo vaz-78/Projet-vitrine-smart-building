@@ -535,3 +535,44 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - **L'historique de `power` et `energy` change de sens** : la lampe avant, le bureau depuis le 24 décembre. Le compteur `energy` du PZEM n'a pas été remis à zéro.
 - **`temperature-xymd02` est mesurée à côté des PC**, node-01 est à l'autre bout de la pièce : 1,8 °C d'écart constaté. La référence de la pièce reste `temperature`.
 - **`/dev` entier est monté dans la passerelle**, avec accès à tous les ports série USB (`c 188:* rmw`), donc aussi à la clé Zigbee. C'est le prix pour retrouver l'adaptateur s'il est débranché puis rebranché.
+
+## 2026-12-27 : l'agent enquête, Python détecte et calcule
+
+**Contexte** : l'agent relisait la chambre toutes les 30 minutes pour conclure presque toujours « tout est normal ». Une règle en Python fait ce travail mieux et gratuitement. L'agent n'est utile que pour ce que le code ne sait pas faire : chercher la **cause** d'un écart en croisant consommation, météo, présence, CO2, modes et historique des décisions. Objectif : économiser du chauffage sans perdre en confort.
+
+**Décision** :
+- **Trois rôles** : Python détecte et calcule, le modèle cherche la cause et propose, l'automate BACnet agit.
+- **Le modèle n'est appelé que si besoin** : `un_tour` applique les règles toutes les 30 minutes et n'ouvre une enquête que pour une alerte **nouvelle**. Règle ajoutée : `capteur_muet` (aucune mesure depuis 15 minutes).
+- **Questions depuis le téléphone** : l'agent lit le topic ntfy `<topic>-question` toutes les 10 secondes et répond dans le topic habituel. Un topic par sens de circulation.
+- **Une mémoire** : le journal garde les propositions, les décisions (`acceptee`, `refusee`, ou `delai` sans réponse) et les notes de l'occupant. L'agent peut relire le journal ; **les notes, elles, sont jointes à chaque question**.
+- **Bilan calculé par l'API** : `GET /spaces/{id}/bilan` renvoie pour une période la consommation, les heures par mode, la présence, la température et le CO2 au début et à la fin. L'agent y ajoute la météo extérieure (Open-Meteo). Outils `bilan_periode` et `comparer_conso`.
+- **Modèle : Claude Haiku 5.5** en service. Le coût de chaque question s'affiche dans les logs.
+
+**Pourquoi** :
+- **Une meilleure donnée avant un modèle plus cher.** Trois fois, Haiku s'est trompé ou n'a pas vu la cause parce que l'information n'était pas sous ses yeux : la météo, le CO2, puis les notes. Chaque fois, la lui donner a suffi.
+- **Un outil disponible n'est pas un outil utilisé** : Haiku a affirmé que le journal ne précisait rien, sans l'avoir ouvert. D'où les notes jointes d'office.
+
+**Testé** du 25 au 27 décembre, sur des situations réelles à cause connue :
+
+| Situation | Haiku 5.5 | Sonnet 5.6 | Opus 5.5 |
+|---|---|---|---|
+| node-01 débranché | trouvé | non testé | non testé |
+| Fenêtre ouverte, sans le CO2 dans le bilan | raté (1 essai) | trouvé, confiance faible | raté |
+| Fenêtre ouverte, avec le CO2 dans le bilan | trouvé (3 sur 3) | trouvé | trouvé |
+| Question piège : expliquer une hausse qui n'existe pas | déjoué (3 sur 3) | déjoué | déjoué |
+| Mode enregistré faux, sans les notes jointes | raté (2 essais) | non testé | non testé |
+| Mode enregistré faux, avec les notes jointes | trouvé (3 sur 3) | non testé | non testé |
+| Coût d'une enquête | 0,002 à 0,006 $ | 0,06 à 0,07 $ | 0,14 à 0,18 $ |
+
+**Écarté** :
+- **Appeler le modèle toutes les 30 minutes** : 48 appels par jour pour ne rien dire.
+- **Un modèle plus cher par défaut** : environ 20 à 60 fois le prix, sans meilleur résultat une fois les données dans le bilan.
+- **Laisser le modèle faire les calculs** : il soustrayait des moyennes de compteur et mélangeait UTC et heure de Paris.
+
+**Conséquences** :
+- **Le radiateur ignorait les ordres éco et confort jusqu'au 25 décembre à 23 h 16.** Il n'était pas en mode PROG avec pilotage externe et suivait son bouton. Les modes enregistrés avant cette date ne décrivent donc pas ce qu'il faisait, et les comparaisons éco / confort antérieures ne valent rien. Un ordre envoyé n'est pas un ordre exécuté : une règle « ordre non exécuté » reste à écrire.
+- **Aucune économie n'est encore démontrée** : une nuit en éco consomme 0 Wh, mais la relance qui suit doit être comptée. Il faut comparer des journées entières à confort égal.
+- **Les essais sont peu nombreux**, et les descriptions d'outils ont été améliorées après les échecs : ce tableau n'est pas une mesure indépendante.
+- **Le CO2 prouve un renouvellement d'air, pas une fenêtre** : une porte ouverte ou un départ le font baisser aussi.
+- **Une note fausse trompe l'agent à chaque question** : la plus récente l'emporte, il faut donc corriger par une nouvelle note.
+- **ntfy.sh est un service public** : le nom du topic est la seule protection.
