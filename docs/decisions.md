@@ -576,3 +576,69 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - **Le CO2 prouve un renouvellement d'air, pas une fenêtre** : une porte ouverte ou un départ le font baisser aussi.
 - **Une note fausse trompe l'agent à chaque question** : la plus récente l'emporte, il faut donc corriger par une nouvelle note.
 - **ntfy.sh est un service public** : le nom du topic est la seule protection.
+
+## 2026-12-27 : repérer un ordre non exécuté et un radar muet
+
+**Contexte** : deux défauts passaient inaperçus. Jusqu'au 25 décembre, le radiateur ignorait l'ordre éco sans qu'aucune alerte ne le dise. Et si node-01 s'éteignait pendant une présence, l'automate de la chambre gardait « présent » indéfiniment : en journée, un ordre confort de l'agent n'aurait plus été levé.
+
+**Décision** :
+- **Règle `ordre_non_execute`** dans `verifier_regles` (agent) : alerte si le mode est éco, que `power-radiateur` dépasse 50 W et que `temperature` dépasse 18,5 °C.
+- **Chien de garde du radar** dans `bacnet/appareil.py` (`surveiller_radar`) : sans message de présence pendant 300 s, l'automate passe `binary-input,1` à `inactive`. La levée de l'ordre de l'agent suit alors son délai habituel (30 minutes d'absence, hors nuit).
+
+**Pourquoi** :
+- **Mode, puissance et température ensemble** : un radiateur en éco a le droit de chauffer dans une pièce froide. Seule la combinaison des trois révèle l'anomalie.
+- **18,5 °C et non 17,5** : node-01 semble lire environ 1,7 °C de plus que la sonde du radiateur (20,7 °C pour une consigne confort de 19). L'éco à 15,5 °C se stabilise donc vers 17,2 °C sur node-01. À 17,5, la règle aurait sonné sans défaut.
+- **300 s** : node-01 répète la présence toutes les 60 s. Il faut environ 5 messages manqués pour conclure à une panne.
+- **Pièce déclarée vide en cas de doute** : un occupant qui a froid le signale, une pièce vide chauffée ne se plaint pas.
+
+**Testé** le 27 décembre sur edge-01 :
+- radiateur sorti du mode PROG et réglé à 23 °C avec un ordre éco : règle muette sous 18,5 °C, alerte à 18,6 °C, cause trouvée par l'agent ;
+- node-01 débranché : présence levée après 301 s, puis de nouveau `active` une fois rebranché, sans redémarrer l'automate (lecture BACnet).
+
+**Conséquences** :
+- **Le bouton du radiateur décale aussi l'éco** : l'éco vaut la consigne confort moins 3,5 °C. Le réglage n'est pas mesuré.
+- **La règle lit une puissance instantanée** : comme le radiateur chauffe par impulsions, elle peut tomber sur une pause et n'alerter qu'à un passage suivant.
+- **La nuit (22 h 30 à 7 h), le chien de garde ne change rien au chauffage** : la chambre est considérée occupée de toute façon.
+
+## 2026-12-27 : prévoir avec la mémoire, détecter avec la baseline
+
+**Contexte** : l'agent doit savoir ce qu'un bâtiment aurait dû consommer pour juger un écart. La chambre n'a un historique continu que depuis le 24 décembre. L'étude porte donc sur un immeuble de bureaux anglais du Building Data Genome 2 (`Robin_office_Sammie`), chauffé à l'électricité, avec 2016 pour apprendre et 2017 pour tester.
+
+**Décision** :
+- **Capteur figé** (`jours_figes`, `analyse/bdg2.py`) : un jour dont les 24 mesures horaires sont identiques est retiré des calculs. La règle remplace deux valeurs écrites en dur.
+- **Deux modèles, deux rôles** : la baseline (degrés-jours et jour ouvré) sert à détecter une dérive. Le modèle avec mémoire (les mêmes indices, plus la veille et le même jour de la semaine précédente) sert à prévoir demain.
+- **L'agent reçoit l'attendu et l'écart** (`analyse/enquete.py`), calculés par Python, en plus de la consommation brute.
+
+**Pourquoi** : une prévision n'a de valeur que si elle bat une copie du passé. Erreur moyenne sur 2017, pour une consommation moyenne de 1 985 kWh par jour :
+
+| Prévision | Erreur (kWh/jour) |
+|---|---|
+| Baseline (météo et type de jour) | 214,5 |
+| Copie de la veille | 180,3 |
+| Copie de la semaine précédente | 160,9 |
+| **Modèle avec mémoire** | **130,9** |
+
+Le modèle avec mémoire s'habitue à une dérive. En septembre 2017, Sammie passe à environ 500 kWh par jour sous l'attendu : son écart revient près de zéro en une dizaine de jours, alors que la baseline le signale encore. Prévoir et détecter demandent donc deux modèles.
+
+**Test de l'agent** (Haiku 5.5, un essai par cas, période signalée sans la cause) :
+
+| Période | Réponse |
+|---|---|
+| Mars-avril 2016, compteur figé | Panne de mesure, avec les bonnes dates. Il signale aussi un blocage en janvier. |
+| Fin décembre 2016, fermeture de Noël | Exception, fermeture probable, retour le 3 janvier |
+| Septembre 2017, sans l'attendu | Exception, mais retour à la normale daté à tort du 9 octobre |
+| Septembre 2017, avec l'attendu | Exception, retour progressif jusqu'en décembre, cause inconnue |
+
+En octobre, la consommation brute ressemblait à celle d'août alors qu'il faisait plus froid. Sans l'attendu, l'agent ne pouvait pas le voir.
+
+**Écarté** :
+- **Un seul modèle pour tout** : le plus précis est aussi celui qui cache les dérives.
+- **Repérer les jours figés à l'œil** : 59 jours trouvés, contre 68 avec la règle.
+- **Un réseau de neurones** : le modèle linéaire bat déjà la copie du passé.
+
+**Conséquences** :
+- **La règle raisonne par journée complète** : un blocage commencé à 13 h n'est pas vu ce jour-là. Pour la chambre, il faudra compter en heures.
+- **La météo du lendemain est ici la météo mesurée.** En service, ce sera une prévision, donc l'erreur sera sans doute plus grande.
+- **La baseline connaît déjà la fermeture de Noël** : le test de cette période a été fait sans l'attendu, pour ne pas donner la réponse à l'agent.
+- **Un essai par cas ne mesure pas une fiabilité**, et la description de l'outil a été complétée après l'échec de septembre.
+- **La cause de la baisse de septembre 2017 reste inconnue.**
