@@ -599,3 +599,46 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - **Le bouton du radiateur décale aussi l'éco** : l'éco vaut la consigne confort moins 3,5 °C. Le réglage n'est pas mesuré.
 - **La règle lit une puissance instantanée** : comme le radiateur chauffe par impulsions, elle peut tomber sur une pause et n'alerter qu'à un passage suivant.
 - **La nuit (22 h 30 à 7 h), le chien de garde ne change rien au chauffage** : la chambre est considérée occupée de toute façon.
+
+## 2026-12-27 : prévoir avec la mémoire, détecter avec la baseline
+
+**Contexte** : l'agent doit savoir ce qu'un bâtiment aurait dû consommer pour juger un écart. La chambre n'a un historique continu que depuis le 24 décembre. L'étude porte donc sur un immeuble de bureaux anglais du Building Data Genome 2 (`Robin_office_Sammie`), chauffé à l'électricité, avec 2016 pour apprendre et 2017 pour tester.
+
+**Décision** :
+- **Capteur figé** (`jours_figes`, `analyse/bdg2.py`) : un jour dont les 24 mesures horaires sont identiques est retiré des calculs. La règle remplace deux valeurs écrites en dur.
+- **Deux modèles, deux rôles** : la baseline (degrés-jours et jour ouvré) sert à détecter une dérive. Le modèle avec mémoire (les mêmes indices, plus la veille et le même jour de la semaine précédente) sert à prévoir demain.
+- **L'agent reçoit l'attendu et l'écart** (`analyse/enquete.py`), calculés par Python, en plus de la consommation brute.
+
+**Pourquoi** : une prévision n'a de valeur que si elle bat une copie du passé. Erreur moyenne sur 2017, pour une consommation moyenne de 1 985 kWh par jour :
+
+| Prévision | Erreur (kWh/jour) |
+|---|---|
+| Baseline (météo et type de jour) | 214,5 |
+| Copie de la veille | 180,3 |
+| Copie de la semaine précédente | 160,9 |
+| **Modèle avec mémoire** | **130,9** |
+
+Le modèle avec mémoire s'habitue à une dérive. En septembre 2017, Sammie passe à environ 500 kWh par jour sous l'attendu : son écart revient près de zéro en une dizaine de jours, alors que la baseline le signale encore. Prévoir et détecter demandent donc deux modèles.
+
+**Test de l'agent** (Haiku 5.5, un essai par cas, période signalée sans la cause) :
+
+| Période | Réponse |
+|---|---|
+| Mars-avril 2016, compteur figé | Panne de mesure, avec les bonnes dates. Il signale aussi un blocage en janvier. |
+| Fin décembre 2016, fermeture de Noël | Exception, fermeture probable, retour le 3 janvier |
+| Septembre 2017, sans l'attendu | Exception, mais retour à la normale daté à tort du 9 octobre |
+| Septembre 2017, avec l'attendu | Exception, retour progressif jusqu'en décembre, cause inconnue |
+
+En octobre, la consommation brute ressemblait à celle d'août alors qu'il faisait plus froid. Sans l'attendu, l'agent ne pouvait pas le voir.
+
+**Écarté** :
+- **Un seul modèle pour tout** : le plus précis est aussi celui qui cache les dérives.
+- **Repérer les jours figés à l'œil** : 59 jours trouvés, contre 68 avec la règle.
+- **Un réseau de neurones** : le modèle linéaire bat déjà la copie du passé.
+
+**Conséquences** :
+- **La règle raisonne par journée complète** : un blocage commencé à 13 h n'est pas vu ce jour-là. Pour la chambre, il faudra compter en heures.
+- **La météo du lendemain est ici la météo mesurée.** En service, ce sera une prévision, donc l'erreur sera sans doute plus grande.
+- **La baseline connaît déjà la fermeture de Noël** : le test de cette période a été fait sans l'attendu, pour ne pas donner la réponse à l'agent.
+- **Un essai par cas ne mesure pas une fiabilité**, et la description de l'outil a été complétée après l'échec de septembre.
+- **La cause de la baisse de septembre 2017 reste inconnue.**
