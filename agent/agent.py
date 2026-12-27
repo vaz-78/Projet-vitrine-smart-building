@@ -41,7 +41,7 @@ ECART_MAX = 1.0
 AGE_MAX = 900      # secondes (15 min) sans mesure avant de dire qu'un capteur est muet
 client = anthropic.Anthropic()
 PUISSANCE_MIN = 50       # W : au-dessus, le radiateur chauffe vraiment
-TEMP_ECO_MAX = 17.5      # °C : au-dessus, un radiateur en éco (15,5) ne devrait pas chauffer
+TEMP_ECO_MAX = 18.5      # °C sur node-01, qui lit environ 1,7 °C de plus que le radiateur : éco 15,5 + 1,7 + marge
 MAX_TOURS = 6
 
 CONSIGNE_MIN = 17
@@ -340,7 +340,7 @@ OUTIL_REGLES = {
         "température dépasse la consigne de plus de 1 °C), pour les pièces qui ont une consigne ; "
         "confort_piece_vide (radiateur en confort alors que la pièce est vide, hors nuit 22 h 30 - 7 h), "
         "pour les pièces à fil pilote ; capteur_muet (un ou plusieurs points sans mesure depuis plus de 15 minutes) ; "
-        "ordre_non_execute (le radiateur consomme alors qu'il a l'ordre éco et que la pièce est au-dessus de 17,5 °C : "
+        "ordre_non_execute (le radiateur consomme alors qu'il a l'ordre éco et que la pièce est au-dessus de 18,5 °C : "
         "il n'obéit peut-être plus au fil pilote, par exemple s'il a quitté le mode PROG, à vérifier sur son écran). "
         "Les seuils sont fixés par "
         "l'exploitant : à utiliser pour savoir si une situation est anormale, et citer "
