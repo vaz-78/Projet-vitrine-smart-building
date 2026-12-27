@@ -576,6 +576,14 @@ def lire_journal(jours):
         return []                               # rien ne s'est passé : liste vide
     return entrees
 
+def lire_notes():
+    """Renvoie les notes de l'occupant des 30 derniers jours, une par ligne."""
+    notes = []
+    for entree in lire_journal(30):
+        if entree["type"] == "note":
+            notes.append(entree["ts"][:10] + " : " + entree["texte"])
+    return "\n".join(notes)
+
 OUTIL_JOURNAL = {
     "name": "lire_journal",
     "description": (
@@ -652,7 +660,12 @@ def cout(usage):
 def demander(question):
     """Pose une question au modèle, exécute les outils qu'il demande, renvoie sa réponse finale."""
     maintenant = datetime.now(ZoneInfo("Europe/Paris"))
-    messages = [{"role": "user", "content": f"[{maintenant:%A %d/%m/%Y %H:%M}, heure de Paris] {question}"}]
+    notes = lire_notes() or "aucune"
+    messages = [{"role": "user", "content": (
+        f"[{maintenant:%A %d/%m/%Y %H:%M}, heure de Paris] {question}\n\n"
+        "Notes de l'occupant (date de la note, puis son texte). Elles disent ce que les capteurs ne voient pas : "
+        "tiens-en compte, et si deux notes se contredisent, la plus récente l'emporte.\n" + notes
+    )}]
     
     total = 0                                       # le ticket est vide
     for tour in range(MAX_TOURS):
