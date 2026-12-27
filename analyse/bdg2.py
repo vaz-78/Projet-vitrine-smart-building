@@ -22,9 +22,6 @@ def temperature_jour(meteo, site):
     return du_site["airTemperature"].resample("D").mean()
 
 
-def nettoyer(df, valeurs_figees):
-    return df[~df["conso"].isin(valeurs_figees)]
-
 
 def decouper(df, annee_apprentissage, annee_test):
     return df.loc[annee_apprentissage], df.loc[annee_test]
@@ -33,11 +30,6 @@ def decouper(df, annee_apprentissage, annee_test):
 def erreur_moyenne(reel, prevu):
     return (reel - prevu).abs().mean()
 
-
-def entrainer(df):
-    modele = LinearRegression()
-    modele.fit(df[["dju", "ouvre"]], df["conso"])
-    return modele
 
 
 def ajouter_residus(df, modele):
@@ -61,6 +53,23 @@ def alertes(df, seuil, nb_jours):
     hors_seuil = df["residu"].abs() > seuil
     return df[hors_seuil.rolling(nb_jours).sum() == nb_jours]
 
+def jours_figes(serie):
+    nb_valeurs = serie.resample("D").nunique()
+    return nb_valeurs == 1     # True si le jour est figé
+
+
+def nettoyer(df, figes):
+    return df[~figes]      # garder les jours non figés
+
+def ajouter_passe(df, nb_jours):
+    df[f"j{nb_jours}"] = df["conso"].shift(nb_jours, freq="D")
+    return df
+
+def entrainer(df, colonnes):
+    modele = LinearRegression()
+    modele.fit(df[colonnes], df["conso"])
+    return modele
+
 
 if __name__ == "__main__":
     # Données : conso électrique et météo du Building Data Genome 2
@@ -75,17 +84,31 @@ if __name__ == "__main__":
     jour = pd.DataFrame({"conso": sammie_jour, "temp": temp_jour})
 
     # Préparation : jours figés retirés, jours ouvrés, degrés-jours
-    propre = nettoyer(jour, [2108.7792, 1714.6296])
+    figes = jours_figes(sammie)
+    #print(figes.sum())
+    #print(figes[figes].index)
+    propre = nettoyer(jour, figes)
     propre = ajouter_type_jour(propre)
     propre = ajouter_degres_jours(propre, 15.5)
+    propre = ajouter_passe(propre, 1)     # la veille
+    propre = ajouter_passe(propre, 7)     # le même jour, la semaine d'avant
     apprend, teste = decouper(propre, "2016", "2017")
 
     # Baseline : prévision naïve puis régression
     prevu_naif = apprend["conso"].mean()
-    modele = entrainer(apprend)
+    modele = entrainer(apprend, ["dju", "ouvre"])
     prevu = modele.predict(teste[["dju", "ouvre"]])
-    print(modele.coef_, modele.intercept_)
-    print(erreur_moyenne(teste["conso"], prevu_naif), erreur_moyenne(teste["conso"], prevu))
+    print("baseline", erreur_moyenne(teste["conso"], prevu))
+    print("veille", erreur_moyenne(teste["conso"], teste["j1"]))
+    print("semaine", erreur_moyenne(teste["conso"], teste["j7"]))
+    INDICES = ["dju", "ouvre", "j1", "j7"]
+    complet = apprend.dropna()
+    modele_memoire = entrainer(complet, INDICES)
+    prevu_memoire = modele_memoire.predict(teste[INDICES])
+    print("memoire", erreur_moyenne(teste["conso"], prevu_memoire))
+    print(modele_memoire.coef_)
+    #print(modele.coef_, modele.intercept_)
+    #print(erreur_moyenne(teste["conso"], prevu_naif), erreur_moyenne(teste["conso"], prevu))
 
     # Anomalies : résidus de 2017 au-delà de 2 fois l'erreur normale de 2016
     apprend = ajouter_residus(apprend, modele)
@@ -101,6 +124,6 @@ if __name__ == "__main__":
 
     # Alerte : si la valeur dépasse la conso sur 3j consécutif -> Alertes
     alerte = alertes(teste, seuil, 3)
-    print(len(alerte))
-    print(alerte.index.min(), alerte.index.max())
-    print(alerte.index)
+    #print(len(alerte))
+    #print(alerte.index.min(), alerte.index.max())
+    #print(alerte.index)
