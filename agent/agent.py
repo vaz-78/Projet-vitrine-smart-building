@@ -40,6 +40,8 @@ API_URL = os.environ.get("API_URL", "http://localhost:8000")
 ECART_MAX = 1.0
 AGE_MAX = 900      # secondes (15 min) sans mesure avant de dire qu'un capteur est muet
 client = anthropic.Anthropic()
+PUISSANCE_MIN = 50       # W : au-dessus, le radiateur chauffe vraiment
+TEMP_ECO_MAX = 17.5      # °C : au-dessus, un radiateur en éco (15,5) ne devrait pas chauffer
 MAX_TOURS = 6
 
 CONSIGNE_MIN = 17
@@ -320,7 +322,13 @@ def verifier_regles(space_id):
             muets.append(p["point"])           
     if muets:
         alertes.append({"regle": "capteur_muet",
-                        "detail": f"aucune mesure depuis plus de {AGE_MAX // 60} min : {', '.join(muets)}"})   
+                        "detail": f"aucune mesure depuis plus de {AGE_MAX // 60} min : {', '.join(muets)}"})
+
+    # Règle 5 : le radiateur chauffe alors qu'il a reçu l'ordre éco et que la pièce est chaude
+    puissance = valeur(etat, "power-radiateur")
+    if mode == 2 and puissance is not None and puissance > PUISSANCE_MIN and temperature > TEMP_ECO_MAX:
+        alertes.append({"regle": "ordre_non_execute",
+                        "detail": f"mode éco, mais {puissance} W à {temperature} °C"})   
     return alertes
 
 OUTIL_REGLES = {
@@ -331,7 +339,9 @@ OUTIL_REGLES = {
         "de 1 °C de la consigne) et chauffe_trop_chaud (chauffage allumé alors que la "
         "température dépasse la consigne de plus de 1 °C), pour les pièces qui ont une consigne ; "
         "confort_piece_vide (radiateur en confort alors que la pièce est vide, hors nuit 22 h 30 - 7 h), "
-        "pour les pièces à fil pilote ; capteur_muet (un ou plusieurs points sans mesure depuis plus de 15 minutes). "
+        "pour les pièces à fil pilote ; capteur_muet (un ou plusieurs points sans mesure depuis plus de 15 minutes) ; "
+        "ordre_non_execute (le radiateur consomme alors qu'il a l'ordre éco et que la pièce est au-dessus de 17,5 °C : "
+        "il n'obéit peut-être plus au fil pilote, par exemple s'il a quitté le mode PROG, à vérifier sur son écran). "
         "Les seuils sont fixés par "
         "l'exploitant : à utiliser pour savoir si une situation est anormale, et citer "
         "ces résultats plutôt que juger soi-même."
