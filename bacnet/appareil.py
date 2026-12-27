@@ -11,6 +11,7 @@ from bacpypes3.local.binary import BinaryInputObject, BinaryOutputObject
 from bacpypes3.local.multistate import MultiStateOutputObject
 from bacpypes3.basetypes import BinaryPV, PriorityValue
 from datetime import datetime, time
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 
@@ -19,6 +20,7 @@ TOPIC_ETAT_RADIATEUR = "zigbee2mqtt/r1-chambre-03-radiateur"
 MODES_Z2M = {1: "comfort", 2: "eco", 3: "frost_protection", 4: "off"}
 PERIODE_BATTEMENT = 60
 DELAI_DEROGATION = 1800   # secondes d'absence avant de rendre la main (60 pour tester)
+DELAI_RADAR = 300        # secondes sans nouvelles du radar avant de ne plus croire la présence
 
 POINTS = [
     # (point MQTT, numéro, unité, description, covIncrement)
@@ -102,7 +104,17 @@ async def surveiller_derogation(presence_bi, mode_radiateur):
             print("dérogation de l'agent levée après", vide_depuis, "s d'absence", flush=True)
 
 
-async def ecouter_mesures(client, objets, presence_bi):
+async def surveiller_radar(presence_bi, vu):
+    """Passe la présence à inactive si le radar n'a rien envoyé depuis DELAI_RADAR secondes."""
+    while True:
+        await asyncio.sleep(1)
+        silence = monotonic() - vu["presence"]        # secondes depuis le dernier message
+        if silence > DELAI_RADAR and presence_bi.presentValue == BinaryPV.active:
+            presence_bi.presentValue = BinaryPV.inactive
+            print("radar muet depuis", round(silence), "s : présence levée", flush=True)
+
+
+async def ecouter_mesures(client, objets, presence_bi, vu):
     await client.subscribe("bt/home/r1-chambre-03/+")
     await client.subscribe(TOPIC_ETAT_RADIATEUR)
     async for message in client.messages:
@@ -114,6 +126,7 @@ async def ecouter_mesures(client, objets, presence_bi):
         topic = message.topic.value.split("/")
         point = topic[3]
         if point == "presence":
+            vu["presence"] = monotonic()          # ON ou OFF : le radar est vivant
             if message.payload.decode() == "ON":
                 presence_bi.presentValue = "active"
             else:
@@ -208,10 +221,12 @@ async def main():
     for objet in (consigne_temperature, presence_bi, relay_bo, delai_av, mode_radiateur):
         app.add_object(objet) 
     
+    vu = {"presence": monotonic()}       # heure du dernier message du radar
     try:
         async with aiomqtt.Client(os.environ.get("MQTT_HOST", "localhost")) as client:
-            await asyncio.gather(ecouter_mesures(client, objets, presence_bi), surveiller_absence(client, presence_bi, relay_bo, delai_av), appliquer_mode(client, mode_radiateur),
-            appliquer_ordre(client, relay_bo), surveiller_derogation(presence_bi, mode_radiateur)),    
+            await asyncio.gather(ecouter_mesures(client, objets, presence_bi, vu), surveiller_absence(client, presence_bi, relay_bo, delai_av), appliquer_mode(client, mode_radiateur),
+            appliquer_ordre(client, relay_bo), surveiller_derogation(presence_bi, mode_radiateur),
+            surveiller_radar(presence_bi, vu))    
     finally:
         app.close()
 
