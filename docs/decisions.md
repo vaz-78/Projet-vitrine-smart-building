@@ -576,3 +576,26 @@ Le graphe est chargé en mémoire (`rdflib`) au démarrage de l'API.
 - **Le CO2 prouve un renouvellement d'air, pas une fenêtre** : une porte ouverte ou un départ le font baisser aussi.
 - **Une note fausse trompe l'agent à chaque question** : la plus récente l'emporte, il faut donc corriger par une nouvelle note.
 - **ntfy.sh est un service public** : le nom du topic est la seule protection.
+
+## 2026-12-27 : repérer un ordre non exécuté et un radar muet
+
+**Contexte** : deux défauts passaient inaperçus. Jusqu'au 25 décembre, le radiateur ignorait l'ordre éco sans qu'aucune alerte ne le dise. Et si node-01 s'éteignait pendant une présence, l'automate de la chambre gardait « présent » indéfiniment : en journée, un ordre confort de l'agent n'aurait plus été levé.
+
+**Décision** :
+- **Règle `ordre_non_execute`** dans `verifier_regles` (agent) : alerte si le mode est éco, que `power-radiateur` dépasse 50 W et que `temperature` dépasse 18,5 °C.
+- **Chien de garde du radar** dans `bacnet/appareil.py` (`surveiller_radar`) : sans message de présence pendant 300 s, l'automate passe `binary-input,1` à `inactive`. La levée de l'ordre de l'agent suit alors son délai habituel (30 minutes d'absence, hors nuit).
+
+**Pourquoi** :
+- **Mode, puissance et température ensemble** : un radiateur en éco a le droit de chauffer dans une pièce froide. Seule la combinaison des trois révèle l'anomalie.
+- **18,5 °C et non 17,5** : node-01 semble lire environ 1,7 °C de plus que la sonde du radiateur (20,7 °C pour une consigne confort de 19). L'éco à 15,5 °C se stabilise donc vers 17,2 °C sur node-01. À 17,5, la règle aurait sonné sans défaut.
+- **300 s** : node-01 répète la présence toutes les 60 s. Il faut environ 5 messages manqués pour conclure à une panne.
+- **Pièce déclarée vide en cas de doute** : un occupant qui a froid le signale, une pièce vide chauffée ne se plaint pas.
+
+**Testé** le 27 décembre sur edge-01 :
+- radiateur sorti du mode PROG et réglé à 23 °C avec un ordre éco : règle muette sous 18,5 °C, alerte à 18,6 °C, cause trouvée par l'agent ;
+- node-01 débranché : présence levée après 301 s, puis de nouveau `active` une fois rebranché, sans redémarrer l'automate (lecture BACnet).
+
+**Conséquences** :
+- **Le bouton du radiateur décale aussi l'éco** : l'éco vaut la consigne confort moins 3,5 °C. Le réglage n'est pas mesuré.
+- **La règle lit une puissance instantanée** : comme le radiateur chauffe par impulsions, elle peut tomber sur une pause et n'alerter qu'à un passage suivant.
+- **La nuit (22 h 30 à 7 h), le chien de garde ne change rien au chauffage** : la chambre est considérée occupée de toute façon.
